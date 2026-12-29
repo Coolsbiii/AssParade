@@ -11,13 +11,14 @@ API_QUERIES = ("assparade", "ass parade")
 API_PER_PAGE = 100
 API_MAX_PAGES = 10
 TAG_BASES = (SITE + "/tag/ass-parade/", SITE + "/tag/assparade/")
-VIDEO_RE = re.compile(r'href="(https?://(?:www\.)?eporner\.com/video-([A-Za-z0-9]+)/[^"]*)"')
+VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?eporner\.com)?(/video-([A-Za-z0-9]+)/[^"]*)"')
 
 
 def scrape():
     out, seen = _api_entries()
     for base in TAG_BASES:
-        for url, dur in listing.crawl(base, VIDEO_RE):
+        for href, dur in listing.crawl(base, VIDEO_RE):
+            url = href if href.startswith("http") else SITE + href
             found = re.search(r"video-([A-Za-z0-9]+)/", url)
             if not found:
                 continue

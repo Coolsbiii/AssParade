@@ -10,8 +10,8 @@ import urllib.request
 USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 MAX_BYTES = 6_000_000
-TIMEOUT_S = 25
-RETRY_SLEEP_S = 2.0
+TIMEOUT_S = 12
+RETRY_SLEEP_S = 1.0
 
 
 def fetch(url, referer=None, extra=None):

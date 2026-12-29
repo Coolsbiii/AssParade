@@ -111,7 +111,7 @@ function loadCatalogue() {
     if (bySlug.has(slug)) continue;
     const actors = (raw.actors || [])
       .filter((a) => a && a.name)
-      .map((a) => ({ slug: slugify(a.name), name: a.name }));
+      .map((a) => ({ slug: slugify(a.name), name: a.name, gender: a.gender || '' }));
     const scene = {
       id: raw.id, slug, title: raw.title, dur: Math.round(raw.dur), durText: formatDur(raw.dur),
       date: raw.date || '', dateText: dateText(raw.date), desc: raw.desc || '',
@@ -133,6 +133,8 @@ function buildModels(scenes) {
   const counts = new Map();
   for (const scene of scenes) {
     for (const actor of scene.actors) {
+      // The studio's "Girls" index is its female performers; men stay credited on scenes.
+      if (actor.gender && actor.gender !== 'female') continue;
       const entry = counts.get(actor.slug) || { slug: actor.slug, name: actor.name, count: 0, thumb: '' };
       entry.count += 1;
       if (!entry.thumb && scene.thumb) entry.thumb = scene.thumb;
@@ -330,7 +332,6 @@ async function handleStream(req, res, scene) {
   const entry = await resolveScene(scene);
   const page = (scene.sources[0] && scene.sources[0].page) || null;
   if (!entry.url) {
-    if (entry.embed) res.writeHead(302, { Location: entry.embed });
     return json(res, 200, {
       ok: false, slug: scene.slug, embed: entry.embed || null, page,
       message: 'No direct stream; use the embedded player or source page.',

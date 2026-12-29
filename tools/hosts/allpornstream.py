@@ -11,7 +11,7 @@ from hosts import listing
 
 SITE = "https://allpornstream.com"
 BASE = SITE + "/producers/ass-parade"
-VIDEO_RE = re.compile(r'href="(https://allpornstream\.com/post/([0-9a-f-]{8,})/[^"]*)"')
+VIDEO_RE = re.compile(r'href="(?:https://allpornstream\.com)?(/post/([0-9a-f-]{8,})/[^"]*)"')
 MIRRORS = (
     (re.compile(r"streamtape\.com/[ve]/([A-Za-z0-9]+)"), "https://streamtape.com/e/{}/"),
     (re.compile(r"lulustream\.com/[ed]/([A-Za-z0-9]+)"), "https://lulustream.com/e/{}/"),
@@ -21,12 +21,15 @@ MIRRORS = (
 
 
 def scrape():
-    out = [entry(url, dur) for url, dur in listing.crawl(BASE, VIDEO_RE)]
+    out = []
+    for href, dur in listing.crawl(BASE, VIDEO_RE):
+        url = href if href.startswith("http") else SITE + href
+        out.append(entry(url, dur))
     return util.pool_map_safe(_with_embed, out, workers=4)
 
 
 def _with_embed(entry):
-    if isinstance(entry, dict) and "error" in entry:
+    if not isinstance(entry, dict) or "error" in entry:
         return entry
     try:
         markup = net.fetch(entry["page"])
@@ -42,15 +45,18 @@ def _with_embed(entry):
 
 
 def entry(url, dur):
-    uid = re.search(r"/post/([0-9a-f-]{8,})/", url).group(1)
-    slug = url.rstrip("/").rsplit("/", 1)[-1]
-    title = re.sub(r"^ass-parade-", "", slug).replace("-", " ")
+    uid = url.rstrip("/").rsplit("/", 1)[-1].split("?")[0]
     return {
         "host": "allpornstream.com",
-        "title": title,
+        "title": _title(url),
         "dur": dur,
         "page": url,
         "embed": "",
         "direct": False,
         "_uid": uid,
     }
+
+
+def _title(url):
+    slug = url.rstrip("/").rsplit("/", 1)[-1].split("?")[0]
+    return re.sub(r"^ass-parade-", "", slug).replace("-", " ")

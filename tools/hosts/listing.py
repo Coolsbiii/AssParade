@@ -15,7 +15,7 @@ import util
 # Tried in order; the first one that yields a new page becomes the pager.
 PAGE_TEMPLATES = ("{base}?page={n}", "{base}&page={n}", "{base}/{n}/", "{base}/page/{n}/",
                   "{base}?p={n}", "{base}&p={n}")
-MAX_PAGES = 30
+MAX_PAGES = 15
 SLEEP_S = 0.15
 WINDOW_CHARS = 1200
 PAIR_RE = re.compile(r"(\d{1,2}:\d{2}(?::\d{2})?)\s*/\s*(\d{1,2}:\d{2}(?::\d{2})?)")

@@ -5,16 +5,18 @@ from hosts import listing
 
 SITE = "https://www.fpo.xxx"
 BASES = (SITE + "/search/assparade/", SITE + "/search/ass-parade/")
-VIDEO_RE = re.compile(r'href="(https://www\.fpo\.xxx/video/(\d+)/[^"]+)"')
+VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?fpo\.xxx)?(/video/(\d+)/[^"]+)"')
 
 
 def scrape():
     out, seen = [], set()
     for base in BASES:
-        for url, dur in listing.crawl(base, VIDEO_RE):
-            if url not in seen:
-                seen.add(url)
-                out.append(entry(url, dur))
+        for href, dur in listing.crawl(base, VIDEO_RE):
+            url = href if href.startswith("http") else SITE + href
+            if url in seen:
+                continue
+            seen.add(url)
+            out.append(entry(url, dur))
     return out
 
 
