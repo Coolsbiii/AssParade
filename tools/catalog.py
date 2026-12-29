@@ -34,11 +34,16 @@ DESC_CAP = 1600
 
 
 def scrape():
-    """(scenes, notes) — API first, then the last good data/catalog.json, then the sitemaps."""
+    """(scenes, notes) — plain API, then a headless-browser API pass, then the last good
+    data/catalog.json, then the sitemaps."""
     try:
         return _api()
-    except Exception as err:  # noqa: BLE001 - the API refusing falls back to the cache
+    except Exception as err:  # noqa: BLE001 - the API refusing falls through the chain
         api_err = str(err)
+    try:
+        return _api_browser()
+    except Exception as err:  # noqa: BLE001 - no playwright / blocked browser is one note
+        api_err = f"{api_err}; browser: {err}"
     cached = _cached()
     if cached:
         return cached, {"source": "cache", "scenes": len(cached), "api_error": api_err}
@@ -85,6 +90,63 @@ def _api():
     if not scenes:
         raise RuntimeError("api returned no scenes")
     return _finish(scenes), {"source": "api", "total": total, "scenes": len(scenes), "pages": pages}
+
+
+def _api_browser():
+    """Headless Chromium pass: the site's bot wall (Akamai) sometimes serves plain Python
+    a token-less page, while a real browser gets through. The token is read off the page
+    and the same API is paged through the browser context."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-blink-features=AutomationControlled"],
+        )
+        ctx = browser.new_context(user_agent=net.USER_AGENT, locale="en-US",
+                                  viewport={"width": 1366, "height": 900})
+        page = ctx.new_page()
+        jwt = ""
+        for url in (BOOT, SITE + "/", SITE + "/girls"):
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(2500)
+                jwt = page.evaluate(
+                    "() => (window.one_core && window.one_core.fingerprint && window.one_core.fingerprint.jwt) || ''"
+                ) or ""
+                if not jwt:
+                    jwt = _jwt(page.content())
+            except Exception:  # noqa: BLE001 - try the next entry page
+                jwt = ""
+            if jwt:
+                break
+        if not jwt:
+            browser.close()
+            raise RuntimeError("no Instance token in the browser")
+        scenes, total, pages = [], 0, 0
+        while pages < MAX_PAGES:
+            url = (f"{API}?adaptiveStreamingOnly=false&orderBy=-dateReleased&type=scene"
+                   f"&limit={PAGE_SIZE}&offset={pages * PAGE_SIZE}")
+            resp = ctx.request.get(url, headers={
+                "Instance": jwt, "Accept": "application/json", "Referer": SITE + "/",
+            })
+            if not resp.ok:
+                browser.close()
+                raise RuntimeError(f"browser api HTTP {resp.status}")
+            payload = resp.json()
+            total = int((payload.get("meta") or {}).get("total") or 0)
+            rows = payload.get("result") or []
+            for rec in rows:
+                scene = _scene(rec)
+                if scene:
+                    scenes.append(scene)
+            pages += 1
+            if not rows or len(scenes) >= total:
+                break
+        browser.close()
+    if not scenes:
+        raise RuntimeError("browser api returned no scenes")
+    return _finish(scenes), {"source": "browser-api", "total": total, "scenes": len(scenes), "pages": pages}
 
 
 def _boot_jwt():
@@ -178,49 +240,45 @@ def _finish(scenes):
 
 
 def _sitemap():
-    """Fallback: scenes_sitemap{n}.xml from the sitemap index — no runtime, no cast."""
-    root = ET.fromstring(net.fetch(SITEMAPS))
-    chunks = [n.text.strip() for n in root.iter()
-              if n.tag.endswith("loc") and n.text and "scenes_sitemap" in n.text]
+    """Fallback: scenes_sitemap{n}.xml from the sitemap index — no runtime, no cast.
+    Regex-parsed so one badly escaped description cannot kill the whole catalogue."""
+    index = net.fetch(SITEMAPS)
+    chunks = sorted(set(re.findall(r"<loc>([^<]*scenes_sitemap[^<]*)</loc>", index)))
     scenes, seen = [], set()
-    for chunk in sorted(set(chunks)):
+    for chunk in chunks:
         try:
-            doc = ET.fromstring(net.fetch(chunk))
+            text = net.fetch(chunk)
         except Exception:  # noqa: BLE001 - an empty chunk (scenes_sitemap3) just ends
             continue
-        for node in doc.iter():
-            if not node.tag.endswith("url"):
-                continue
-            entry = _sitemap_entry(node)
+        for block in re.findall(r"<url>(.*?)</url>", text, re.S):
+            entry = _sitemap_entry(block)
             if entry and entry["id"] not in seen:
                 seen.add(entry["id"])
                 scenes.append(entry)
     return _finish(scenes)
 
 
-def _sitemap_entry(node):
-    fields = {}
-    for child in node.iter():
-        name = child.tag.rsplit("}", 1)[-1]
-        if child.text and name in ("loc", "lastmod", "thumbnail_loc", "title",
-                                   "description", "publication_date", "view_count"):
-            fields.setdefault(name, child.text.strip())
-    loc = fields.get("loc", "")
+def _sitemap_entry(block):
+    def field(name):
+        found = re.search(rf"<{name}>(.*?)</{name}>", block, re.S)
+        return html_mod.unescape(found.group(1).strip()) if found else ""
+
+    loc = field("loc")
     vid = re.search(r"/video/(\d+)/", loc)
     if not vid:
         return None
-    title = re.sub(r"^bangbros\s*-\s*", "", fields.get("title", ""), flags=re.I) or loc
+    title = re.sub(r"^bangbros\s*-\s*", "", field("title"), flags=re.I) or loc
     return {
         "id": int(vid.group(1)),
         "title": _clean(title),
-        "date": (fields.get("publication_date") or fields.get("lastmod") or "")[:10],
+        "date": (field("publication_date") or field("lastmod") or "")[:10],
         "dur": 0,
-        "desc": _clean(fields.get("description", ""))[:DESC_CAP],
-        "art": fields.get("thumbnail_loc", ""),
-        "thumb": fields.get("thumbnail_loc", ""),
+        "desc": _clean(field("description"))[:DESC_CAP],
+        "art": field("thumbnail_loc"),
+        "thumb": field("thumbnail_loc"),
         "actors": [],
         "tags": [],
-        "views": int(fields.get("view_count") or 0),
+        "views": 0,
         "url": loc,
     }
 
