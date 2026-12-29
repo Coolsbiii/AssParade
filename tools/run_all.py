@@ -56,6 +56,8 @@ def main():
         "scenes": scenes,
     }
     _write("scenes.json", payload)
+    if catalog_notes.get("source") == "api":
+        _write("catalog.json", {"generated": generated, "scenes": catalog_rows})
     _write("sources.json", [
         {"host": s.get("host", ""), "title": s.get("title", ""), "dur": s.get("dur", 0), "page": s.get("page", "")}
         for s in sources if isinstance(s, dict) and s.get("host")

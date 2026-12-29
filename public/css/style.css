@@ -26,6 +26,7 @@ img { border: 0; max-width: 100%; }
 a { color: inherit; }
 button { font-family: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
+body.booting .joinwall, body.booting .foot { display: none; }
 
 /* ---------- header ---------- */
 .hdr {

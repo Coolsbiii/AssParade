@@ -203,7 +203,6 @@
     years.sort(function (a, b) { return b.localeCompare(a); });
 
     var html = '<div class="filterrow">' +
-      '<span class="flabel">Filter by</span>' +
       '<button class="fbtn' + (tag ? ' on' : '') + '" data-menu="tag">' + (tagLabel ? esc(tagLabel) : 'Filter by') + '</button>' +
       '<button class="fbtn' + (year ? ' on' : '') + '" data-menu="year">' + (year ? esc(year) : 'Date Range') + '</button>' +
       '<button class="fbtn' + (sort !== 'newest' ? ' on' : '') + '" data-menu="sort">Sort by' + (sort !== 'newest' ? ': ' + esc(sortLabels[sort]) : '') + '</button>' +
@@ -328,10 +327,16 @@
       if (feat && data.similar && data.similar.length) feat.innerHTML = gridHTML(data.similar);
       var srcBox = $('#wsources');
       if (srcBox && scene.sources && scene.sources.length) {
-        srcBox.innerHTML = 'Runtime ' + esc(scene.durText) + ' · source: ' + scene.sources.map(function (s) {
+        var seenNames = {};
+        var links = scene.sources.filter(function (s) {
+          if (seenNames[s.name]) return false;
+          seenNames[s.name] = true;
+          return true;
+        }).map(function (s) {
           var href = s.page || s.embed || '#';
           return '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(s.name) + ' ↗</a>';
-        }).join(' · ');
+        });
+        srcBox.innerHTML = 'Runtime ' + esc(scene.durText) + ' · source: ' + links.join(' · ');
       }
     }).catch(function () {});
   }
@@ -652,8 +657,10 @@
       state.models = data.models || [];
       state.tags = data.tags || [];
       state.loaded = true;
+      document.body.classList.remove('booting');
       render();
     }).catch(function (err) {
+      document.body.classList.remove('booting');
       app.innerHTML = '<div class="wrap loading-note">Could not load the catalogue: ' + esc(err.message) + '</div>';
     });
   }

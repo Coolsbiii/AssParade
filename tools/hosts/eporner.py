@@ -16,13 +16,13 @@ API_MAX_PAGES = 10
 TAG_BASES = (SITE + "/tag/ass-parade/", SITE + "/tag/assparade/")
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?eporner\.com)?(/video-([A-Za-z0-9]+)/[^"]*)"')
 WANTS_NAMES = True
-NAME_WORKERS = 6
+NAME_WORKERS = 4
 
 
 def scrape(names=()):
-    out, seen = _api_entries()
+    out, seen, api_ok = _api_entries()
     _tag_entries(out, seen)
-    if names:
+    if names and api_ok:
         _name_entries(names, out, seen)
     return out
 
@@ -71,7 +71,7 @@ def _name_entries(names, out, seen):
 
 
 def _api_entries():
-    out, seen = [], set()
+    out, seen, api_ok = [], set(), False
     for query in API_QUERIES:
         for page in range(1, API_MAX_PAGES + 1):
             url = (f"{API}?query={query.replace(' ', '+')}&per_page={API_PER_PAGE}"
@@ -80,6 +80,7 @@ def _api_entries():
                 payload = json.loads(net.fetch(url))
             except Exception:  # noqa: BLE001 - a dead API leaves the tag walk to cover the host
                 break
+            api_ok = True
             fresh = 0
             for video in payload.get("videos") or []:
                 vid = str(video.get("id") or "")
@@ -97,7 +98,7 @@ def _api_entries():
                 })
             if not fresh or page >= int(payload.get("total_pages") or 1):
                 break
-    return out, seen
+    return out, seen, api_ok
 
 
 def entry(vid, title, dur, page):

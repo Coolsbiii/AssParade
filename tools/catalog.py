@@ -12,6 +12,7 @@ streamed from it — the runtime is what lets a full-length host copy be confirm
 """
 import html as html_mod
 import json
+import os
 import re
 import xml.etree.ElementTree as ET
 
@@ -33,11 +34,14 @@ DESC_CAP = 1600
 
 
 def scrape():
-    """(scenes, notes) — API first; sitemaps keep the catalogue alive when the API refuses."""
+    """(scenes, notes) — API first, then the last good data/catalog.json, then the sitemaps."""
     try:
         return _api()
-    except Exception as err:  # noqa: BLE001 - the API refusing falls back to the sitemaps
+    except Exception as err:  # noqa: BLE001 - the API refusing falls back to the cache
         api_err = str(err)
+    cached = _cached()
+    if cached:
+        return cached, {"source": "cache", "scenes": len(cached), "api_error": api_err}
     try:
         scenes = _sitemap()
     except Exception as err:  # noqa: BLE001
@@ -45,8 +49,22 @@ def scrape():
     return scenes, {"source": "sitemap", "scenes": len(scenes), "api_error": api_err}
 
 
+def _cached():
+    """The previous run's full catalogue (data/catalog.json), kept in git so one bad
+    fetch never costs the studio metadata (runtime, cast) the matching depends on."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "data", "catalog.json")
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except Exception:  # noqa: BLE001 - no cache yet is just the normal first run
+        return []
+    scenes = payload.get("scenes") if isinstance(payload, dict) else None
+    return scenes if isinstance(scenes, list) and scenes else []
+
+
 def _api():
-    jwt = _jwt(net.fetch(BOOT))
+    jwt = _boot_jwt()
     if not jwt:
         raise RuntimeError("no Instance token on the page")
     scenes, total, pages = [], 0, 0
@@ -67,6 +85,21 @@ def _api():
     if not scenes:
         raise RuntimeError("api returned no scenes")
     return _finish(scenes), {"source": "api", "total": total, "scenes": len(scenes), "pages": pages}
+
+
+def _boot_jwt():
+    """Any assparade.com page carries the Instance token; try the listing, then the root."""
+    last = None
+    for url in (BOOT, SITE + "/", SITE + "/girls", BOOT + "/page/2"):
+        try:
+            jwt = _jwt(net.fetch(url))
+            if jwt:
+                return jwt
+        except Exception as err:  # noqa: BLE001 - one blocked URL leaves the others to try
+            last = err
+    if last:
+        raise last
+    return ""
 
 
 def _jwt(markup):
