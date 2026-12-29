@@ -25,6 +25,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Cache headless browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.49.0-chromium
       - name: Install headless browser (catalogue fallback)
         run: |
           python3 -m pip install --quiet playwright==1.49.0

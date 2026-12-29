@@ -1,36 +1,45 @@
 """Join AssParade's own catalogue with the free-host sources.
 
-A source only counts when the runtime the host prints matches the studio's own runtime
-(the API's videos.mediabook.length, seconds) or the title tokens agree outright.
-Performer names decide tube uploads that are titled only "AssParade - <name>".
-The site's list is the catalogue scenes with at least one such source and a runtime of
-30 minutes or longer — Olivia's floor: every scene on the site is full length.
+A source only counts when the free copy itself is full length (30:00 or longer) and
+either its printed runtime matches the studio's own runtime (the API's
+videos.mediabook.length, seconds) or the title tokens agree outright. Performer
+names decide tube uploads titled only "AssParade - <name>". Every candidate is
+within DUR_NEAR_S of the studio runtime, so the scan is a bisect over runtimes
+plus a handful of scenes — 30k host entries cost seconds, not minutes.
+The site's list is the catalogue scenes with at least one such source and a
+runtime of 30 minutes or longer — Olivia's floor: every scene on the site is
+full length.
 """
+import bisect
+
 import util
 
 FULL_LENGTH_S = 30 * 60
 DUR_TOLERANCE_S = 3        # same file, same seconds
-DUR_NEAR_S = 90            # re-encode drift tolerated when the performer name confirms
-TITLE_ONLY_OK = 0.62       # title alone is close enough (host printed no runtime)
-TITLE_AND_DUR_OK = 0.3     # weaker title, confirmed by the runtime
+DUR_NEAR_S = 15            # re-encode drift tolerated with a performer name + title overlap
+TITLE_ONLY_OK = 0.65       # title alone is close enough when the runtime drifted
+TITLE_AND_DUR_OK = 0.25    # a few title words plus the exact runtime
+ACTOR_NEAR_OK = 0.15
+MAX_PER_HOST = 2           # duplicate uploads of one scene on one host
+MAX_SOURCES = 6
 HOST_RANK = {
     "porntrex.com": 0, "fpo.xxx": 1, "eporner.com": 2,
-    "faplane.com": 3, "hqporner.com": 4, "allpornstream.com": 5,
+    "faplane.com": 3, "hqporner.com": 4, "allpornstream.com": 5, "pornstellar.com": 5,
 }
 
 
 def build(catalog, sources):
     """[scene] ready for the site: catalogue fields + the sources that matched."""
-    tokens = {scene["slug"]: set(util.title_tokens(scene["title"])) for scene in catalog}
+    ranked = sorted(catalog, key=lambda s: s.get("dur") or 0)
+    durs = [s.get("dur") or 0 for s in ranked]
+    tokens = {scene["slug"]: set(util.title_tokens(scene["title"])) for scene in ranked}
     names = {scene["slug"]: [a.get("name", "") for a in (scene.get("actors") or [])]
-             for scene in catalog}
+             for scene in ranked}
     attached = {}
     for src in sources:
-        if not isinstance(src, dict) or not src.get("host"):
-            continue
-        found = _best_match(src, catalog, tokens, names)
-        if found:
-            attached.setdefault(found["slug"], []).append(src)
+        scene = _best_match(src, ranked, durs, tokens, names)
+        if scene:
+            attached.setdefault(scene["slug"], []).append(src)
     scenes = []
     for scene in catalog:
         matched = _dedupe(attached.get(scene["slug"], []))
@@ -44,12 +53,20 @@ def build(catalog, sources):
     return scenes
 
 
-def _best_match(src, catalog, tokens, names):
+def _best_match(src, ranked, durs, tokens, names):
+    if not isinstance(src, dict) or not src.get("host"):
+        return None
+    src_dur = src.get("dur") or 0
+    if src_dur < FULL_LENGTH_S:
+        return None            # the host copy itself must be full length
     src_tokens = set(util.title_tokens(src.get("title", "")))
     src_names = util.name_tokens(src.get("title", ""))
+    lo = bisect.bisect_left(durs, src_dur - DUR_NEAR_S)
+    hi = bisect.bisect_right(durs, src_dur + DUR_NEAR_S)
     best, best_score, ties = None, 0.0, 0
-    for scene in catalog:
-        score = _score(src, src_tokens, src_names, scene, tokens[scene["slug"]], names[scene["slug"]])
+    for i in range(lo, hi):
+        scene = ranked[i]
+        score = _score(src_dur, src_tokens, src_names, scene, tokens[scene["slug"]], names[scene["slug"]])
         if score <= 0:
             continue
         if score > best_score + 0.001:
@@ -61,21 +78,21 @@ def _best_match(src, catalog, tokens, names):
     return best
 
 
-def _score(src, src_tokens, src_names, scene, scene_tokens, names):
+def _score(src_dur, src_tokens, src_names, scene, scene_tokens, names):
     sim = _similarity(src_tokens, scene_tokens)
-    src_dur, scene_dur = src.get("dur") or 0, scene.get("dur") or 0
-    diff = abs(src_dur - scene_dur) if (src_dur and scene_dur) else None
-    dur_ok = diff is not None and diff <= DUR_TOLERANCE_S
-    dur_near = diff is not None and diff <= DUR_NEAR_S
+    scene_dur = scene.get("dur") or 0
+    diff = abs(src_dur - scene_dur) if scene_dur else 999
+    exact = diff <= DUR_TOLERANCE_S
+    near = diff <= DUR_NEAR_S
     actor = _actor_hit(src_names, names)
-    if dur_ok and actor:
+    if exact and actor:
         return 4.0 + sim
-    if dur_ok and sim >= TITLE_AND_DUR_OK:
+    if exact and sim >= TITLE_AND_DUR_OK:
         return 3.0 + sim
+    if near and actor and sim >= ACTOR_NEAR_OK:
+        return 2.5 + sim
     if sim >= TITLE_ONLY_OK:
         return 2.0 + sim
-    if actor and dur_near:
-        return 1.0 + sim
     return 0.0
 
 
@@ -84,11 +101,11 @@ def _actor_hit(src_names, names):
     if not src_names:
         return False
     for name in names:
-        tokens = util.name_tokens(name)
-        if len(tokens) < 2:
+        toks = util.name_tokens(name)
+        if len(toks) < 2:
             continue
-        for i in range(0, len(src_names) - len(tokens) + 1):
-            if src_names[i:i + len(tokens)] == tokens:
+        for i in range(0, len(src_names) - len(toks) + 1):
+            if src_names[i:i + len(toks)] == toks:
                 return True
     return False
 
@@ -104,14 +121,24 @@ def _similarity(a, b):
 
 
 def _dedupe(sources):
-    """One entry per host page; hosts with a player route first."""
+    """One entry per host page, best hosts first, a couple per host, capped."""
     kept = {}
     for src in sources:
         key = src.get("page") or src.get("embed")
-        current = kept.get(key)
-        if current is None or (src.get("embed") and not current.get("embed")):
+        if key and key not in kept:
             kept[key] = src
-    return sorted(kept.values(), key=lambda s: (not s.get("embed"), HOST_RANK.get(s.get("host", ""), 9)))
+    ordered = sorted(kept.values(),
+                     key=lambda s: (HOST_RANK.get(s.get("host", ""), 9), s.get("dur") or 0))
+    out, per_host = [], {}
+    for src in ordered:
+        host = src.get("host", "")
+        if per_host.get(host, 0) >= MAX_PER_HOST:
+            continue
+        per_host[host] = per_host.get(host, 0) + 1
+        out.append(src)
+        if len(out) >= MAX_SOURCES:
+            break
+    return out
 
 
 def _scene(scene, runtime, matched):
