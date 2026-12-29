@@ -1,0 +1,660 @@
+(function () {
+  'use strict';
+  var app = document.getElementById('app');
+  var $ = function (sel, el) { return (el || document).querySelector(sel); };
+  var $$ = function (sel, el) { return Array.prototype.slice.call((el || document).querySelectorAll(sel)); };
+
+  var PER_PAGE = 24;
+  var MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+    'August', 'September', 'October', 'November', 'December'];
+
+  var state = { all: [], models: [], tags: [], loaded: false, menu: '' };
+
+  // ---------- helpers ----------
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function slugify(text) {
+    return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  function longDate(iso) {
+    var p = String(iso || '').split('-').map(Number);
+    if (!p[0] || !p[1] || !p[2]) return '';
+    return MONTHS_LONG[p[1] - 1] + ' ' + p[2] + ', ' + p[0];
+  }
+  function fmtViews(n) {
+    n = Number(n) || 0;
+    return n >= 1000000 ? (n / 1000000).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+  }
+  function bg(url) { return url ? 'background-image:url(&quot;' + esc(url) + '&quot;)' : ''; }
+  function qs(name) { return new URLSearchParams(location.search).get(name) || ''; }
+  function watchHref(s) { return '/video/' + s.id + '/' + encodeURIComponent(s.slug); }
+  function modelHref(m) { return '/model/' + encodeURIComponent(m.slug); }
+  function tagHref(t) { return '/tag/' + encodeURIComponent(slugify(t)); }
+
+  function go(url, replace) {
+    if (replace) history.replaceState({}, '', url); else history.pushState({}, '', url);
+    render();
+    window.scrollTo(0, 0);
+  }
+  function videosUrl(params) {
+    var sp = new URLSearchParams();
+    Object.keys(params).forEach(function (k) { if (params[k]) sp.set(k, params[k]); });
+    var q = sp.toString();
+    return '/videos' + (q ? '?' + q : '');
+  }
+
+  // ---------- cards ----------
+  function cardHTML(s) {
+    var actors = (s.actors || []);
+    var shown = actors.slice(0, 3).map(function (a) {
+      return '<a href="' + modelHref(a) + '" data-link>' + esc(a.name) + '</a>';
+    }).join(', ');
+    var extra = actors.length > 3 ? ' <span class="plus">+' + (actors.length - 3) + '</span>' : '';
+    var titleAttr = esc(s.title) + ' Porn Photo with ' + esc(actors.map(function (a) { return a.name; }).join(', ')) + ' naked';
+    return '<article class="card">' +
+      '<a class="thumb" href="' + watchHref(s) + '" data-link aria-label="' + titleAttr + '">' +
+        '<img loading="lazy" src="' + esc(s.thumb || s.art || '') + '" alt="' + titleAttr + '">' +
+        '<span class="dur">' + esc(s.durText) + '</span>' +
+      '</a>' +
+      '<div class="cinfo">' +
+        '<div class="crow1">' +
+          '<a class="ctitle" href="' + watchHref(s) + '" data-link title="' + esc(s.title) + '">' + esc(s.title) + '</a>' +
+          '<span class="cdate">' + esc(s.dateText || '') + '</span>' +
+        '</div>' +
+        '<div class="cactors">' + (shown || 'Ass Parade') + extra + '</div>' +
+        '<div class="csite">Ass Parade</div>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function gridHTML(list) {
+    if (!list.length) return '<p class="empty">No scenes found.</p>';
+    return '<div class="grid">' + list.map(cardHTML).join('') + '</div>';
+  }
+
+  function railHTML(title, moreLabel, moreHref, list) {
+    if (!list.length) return '';
+    return '<section class="wrap">' +
+      '<div class="secbar"><h2>' + esc(title) + '</h2>' +
+        '<a class="more" href="' + moreHref + '" data-link>' + esc(moreLabel) + '</a></div>' +
+      '<div class="rail" data-rail>' + list.map(cardHTML).join('') + '</div>' +
+    '</section>';
+  }
+
+  function adSlotHTML() {
+    return '<div class="wrap"><a class="adslot" href="/videos" data-link>' +
+      '<div class="adslot-in">' +
+        '<span class="adslot-badge">BANG BROS</span>' +
+        '<span class="adslot-text">AssParade — every scene, full length, free. <span>No commitments, easy cancel online anytime!</span></span>' +
+        '<span class="adslot-btn">WATCH NOW</span>' +
+      '</div></a></div>';
+  }
+
+  function modelCardHTML(m) {
+    return '<a class="gcard" href="' + modelHref(m) + '" data-link>' +
+      '<div class="gimg" style="' + bg(m.thumb) + '"></div>' +
+      '<div class="gname">' + esc(m.name) + '<span class="gcount">' + m.count + ' videos</span></div>' +
+    '</a>';
+  }
+
+  function pagerHTML(total, page) {
+    var pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    if (pages <= 1) return '';
+    var from = Math.max(1, Math.min(page - 2, pages - 4));
+    var to = Math.min(pages, from + 4);
+    var html = '<div class="pager">';
+    html += '<button data-pg="1" title="First Page" aria-label="First Page"' + (page === 1 ? ' disabled' : '') + '>«</button>';
+    html += '<button class="pgwords" data-pg="' + Math.max(1, page - 1) + '"' + (page === 1 ? ' disabled' : '') + '>Previous Page</button>';
+    html += '<button data-pg="' + Math.max(1, page - 1) + '" aria-label="Previous"' + (page === 1 ? ' disabled' : '') + '>‹</button>';
+    for (var p = from; p <= to; p++) {
+      html += '<button data-pg="' + p + '"' + (p === page ? ' class="on"' : '') + '>' + p + '</button>';
+    }
+    html += '<button data-pg="' + Math.min(pages, page + 1) + '" aria-label="Next"' + (page === pages ? ' disabled' : '') + '>›</button>';
+    html += '<button class="pgwords" data-pg="' + Math.min(pages, page + 1) + '"' + (page === pages ? ' disabled' : '') + '>Next Page</button>';
+    html += '<button data-pg="' + pages + '" title="Last Page" aria-label="Last Page"' + (page === pages ? ' disabled' : '') + '>»</button>';
+    html += '</div>';
+    return html;
+  }
+
+  // ---------- home ----------
+  function promoHTML(latest) {
+    var slides = [
+      { kicker: 'ASS PARADE', title: 'Every Scene. Full Length. Free.', sub: 'No paywall, no signup — full scenes 30:00 and up.', cta: 'WATCH NOW', href: '/videos', art: (latest[0] || {}).art || '' },
+      { kicker: 'NEW THIS WEEK', title: (latest[0] || {}).title || 'Ass Parade', sub: 'Now playing in full — ' + ((latest[0] || {}).durText || '') + ' complete scene.', cta: 'PLAY FREE', href: latest[0] ? watchHref(latest[0]) : '/videos', art: (latest[1] || latest[0] || {}).art || '' },
+      { kicker: 'NO COMMITMENTS', title: 'Easy Cancel Online Anytime!', sub: 'The whole AssParade catalogue in full, free on every device.', cta: 'BROWSE ALL', href: '/videos', art: (latest[2] || latest[0] || {}).art || '' }
+    ];
+    var track = slides.map(function (s) {
+      return '<a class="promo-slide" href="' + s.href + '" data-link style="background-image:linear-gradient(90deg,rgba(0,0,0,.86),rgba(0,0,0,.3)),url(\'' + esc(s.art) + '\')">' +
+        '<span class="promo-copy">' +
+          '<span class="promo-kicker">' + esc(s.kicker) + '</span>' +
+          '<span class="promo-title" style="display:block">' + esc(s.title) + '</span>' +
+          '<span class="promo-sub" style="display:block">' + esc(s.sub) + '</span>' +
+          '<span class="promo-cta">' + esc(s.cta) + '</span>' +
+        '</span>' +
+      '</a>';
+    }).join('');
+    var dots = slides.map(function (_, i) { return '<i' + (i === 0 ? ' class="on"' : '') + '></i>'; }).join('');
+    return '<section class="promo" id="promo">' +
+      '<div class="promo-track" id="promo-track">' + track + '</div>' +
+      '<div class="promo-nav">' +
+        '<button id="promo-prev" aria-label="Previous">‹</button>' +
+        '<div class="promo-dots" id="promo-dots">' + dots + '</div>' +
+        '<button id="promo-next" aria-label="Next">›</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function homeView() {
+    if (!state.all.length) return '<div class="wrap loading-note">No scenes in the catalogue yet.</div>';
+    var latest = state.all.slice(0, 12);
+    var viewed = state.all.slice().sort(function (a, b) { return (b.views || 0) - (a.views || 0); }).slice(0, 12);
+    return promoHTML(latest) +
+      railHTML('Ass Parade Videos', 'View All', '/videos', latest.slice(0, 10)) +
+      adSlotHTML() +
+      railHTML('Most Viewed', 'More videos', '/videos?sort=views', viewed.slice(0, 10)) +
+      '<section class="wrap"><div class="secbar"><h2>Ass Parade Girls</h2>' +
+        '<a class="more" href="/girls" data-link>More girls</a></div>' +
+        '<div class="girls-rail">' + state.models.slice(0, 12).map(function (m) {
+          return '<a class="girl" href="' + modelHref(m) + '" data-link>' +
+            '<div class="gimg" style="' + bg(m.thumb) + '"></div>' +
+            '<div class="gname">' + esc(m.name) + '</div></a>';
+        }).join('') + '</div>' +
+      '</section>';
+  }
+
+  // ---------- videos list ----------
+  function filtered(scene) {
+    var q = qs('q').toLowerCase().trim();
+    var tag = qs('tag');
+    var year = qs('year');
+    if (tag && !(scene.tags || []).some(function (t) { return slugify(t) === tag; })) return false;
+    if (year && String(scene.date || '').slice(0, 4) !== year) return false;
+    if (q) {
+      var hay = scene.title.toLowerCase() + ' ' + (scene.actors || []).map(function (a) { return a.name.toLowerCase(); }).join(' ');
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  }
+
+  function sorted(list) {
+    var sort = qs('sort') || 'newest';
+    var arr = list.slice();
+    if (sort === 'views') arr.sort(function (a, b) { return (b.views || 0) - (a.views || 0); });
+    else if (sort === 'longest') arr.sort(function (a, b) { return b.dur - a.dur; });
+    else if (sort === 'az') arr.sort(function (a, b) { return a.title.localeCompare(b.title); });
+    return arr;
+  }
+
+  function filterRowHTML() {
+    var sortLabels = { newest: 'Newest', views: 'Most Viewed', longest: 'Longest', az: 'Title A–Z' };
+    var sort = qs('sort') || 'newest';
+    var tag = qs('tag');
+    var year = qs('year');
+    var tagLabel = tag ? ((state.tags.filter(function (t) { return t.key === tag; })[0] || {}).label || tag) : '';
+    var years = [];
+    state.all.forEach(function (s) {
+      var y = String(s.date || '').slice(0, 4);
+      if (y && years.indexOf(y) === -1) years.push(y);
+    });
+    years.sort(function (a, b) { return b.localeCompare(a); });
+
+    var html = '<div class="filterrow">' +
+      '<span class="flabel">Filter by</span>' +
+      '<button class="fbtn' + (tag ? ' on' : '') + '" data-menu="tag">' + (tagLabel ? esc(tagLabel) : 'Filter by') + '</button>' +
+      '<button class="fbtn' + (year ? ' on' : '') + '" data-menu="year">' + (year ? esc(year) : 'Date Range') + '</button>' +
+      '<button class="fbtn' + (sort !== 'newest' ? ' on' : '') + '" data-menu="sort">Sort by' + (sort !== 'newest' ? ': ' + esc(sortLabels[sort]) : '') + '</button>' +
+    '</div>';
+    if (state.menu === 'tag') {
+      html += '<div class="fmenu">' +
+        '<button data-set="tag" data-val=""' + (!tag ? ' class="on"' : '') + '>All tags</button>' +
+        state.tags.map(function (t) {
+          return '<button data-set="tag" data-val="' + esc(t.key) + '"' + (tag === t.key ? ' class="on"' : '') + '>' +
+            esc(t.label) + ' (' + t.count + ')</button>';
+        }).join('') + '</div>';
+    } else if (state.menu === 'year') {
+      html += '<div class="fmenu">' +
+        '<button data-set="year" data-val=""' + (!year ? ' class="on"' : '') + '>All time</button>' +
+        years.map(function (y) {
+          return '<button data-set="year" data-val="' + y + '"' + (year === y ? ' class="on"' : '') + '>' + y + '</button>';
+        }).join('') + '</div>';
+    } else if (state.menu === 'sort') {
+      html += '<div class="fmenu">' + Object.keys(sortLabels).map(function (k) {
+        return '<button data-set="sort" data-val="' + k + '"' + (sort === k ? ' class="on"' : '') + '>' + sortLabels[k] + '</button>';
+      }).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function videosView() {
+    var list = sorted(state.all.filter(filtered));
+    var page = Math.max(1, parseInt(qs('page') || '1', 10) || 1);
+    var pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+    if (page > pages) page = pages;
+    var slice = list.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+    var tag = qs('tag');
+    var q = qs('q');
+    var title = 'Ass Parade Videos';
+    if (tag) {
+      var t = state.tags.filter(function (x) { return x.key === tag; })[0];
+      title = t ? t.label : tag;
+    } else if (q) {
+      title = 'Search: “' + q + '”';
+    }
+    return '<div class="wrap">' +
+      '<div class="pghead">' +
+        '<h1 class="pgtitle">' + esc(title) + '</h1>' +
+        '<div class="pgcount"><b>' + list.length + '</b><span>FULL-LENGTH SCENES · 30:00+ · 100% FREE</span></div>' +
+      '</div>' +
+      '<div class="wrap-f">' + filterRowHTML() + '</div>' +
+      gridHTML(slice) +
+      pagerHTML(list.length, page) +
+    '</div>';
+  }
+
+  // ---------- watch ----------
+  function findScene(slug) {
+    for (var i = 0; i < state.all.length; i++) if (state.all[i].slug === slug) return state.all[i];
+    return null;
+  }
+
+  function watchView(slug) {
+    var scene = findScene(slug);
+    if (!scene) {
+      return '<div class="wrap"><div class="pghead"><h1>Scene not found</h1>' +
+        '<p><a href="/videos" data-link>Back to videos</a></p></div></div>';
+    }
+    var actors = (scene.actors || []).map(function (a) {
+      return '<a href="' + modelHref(a) + '" data-link>' + esc(a.name) + '</a>';
+    }).join(', ');
+    var eagerArt = scene.art || scene.thumb;
+    return '<div class="watch" data-watch="' + esc(scene.slug) + '">' +
+      '<div class="wrap">' +
+        '<div class="player" id="player" data-slug="' + esc(scene.slug) + '">' +
+          '<img class="poster" src="' + esc(eagerArt) + '" alt="' + esc(scene.title) + '">' +
+          '<button class="playbtn" id="playbtn" aria-label="Play">' +
+            '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>' +
+        '</div>' +
+        '<div class="wdet">' +
+          '<h2 class="wdate">' + esc(longDate(scene.date)) + '</h2>' +
+          '<h1>' + esc(scene.title) + '</h1>' +
+          '<h2 class="wactors">' + (actors || 'Ass Parade') + '</h2>' +
+          '<div class="wmeta">' +
+            '<span class="pill">FULL LENGTH</span>' +
+            '<span class="pill dark">' + esc(scene.durText) + '</span>' +
+            '<span>' + esc(fmtViews(scene.views)) + ' views</span>' +
+            '<span id="wsrc">Free stream via ' + esc((scene.srcNames || []).join(' / ')) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="wsec" id="wdescbox" hidden><h2>Description</h2><p class="wdesc" id="wdesc"></p></div>' +
+        '<div class="wsec">' +
+          '<button class="acc-head" id="acchead" aria-expanded="false"><h2>Information</h2><i>▾</i></button>' +
+          '<div class="acc-body" id="accbody" hidden>' +
+            '<p class="taglabel">Tags</p>' +
+            '<div class="chips">' + (scene.tags || []).slice(0, 30).map(function (t) {
+              return '<a class="chip" href="' + tagHref(t) + '" data-link>' + esc(t) + '</a>';
+            }).join('') + '</div>' +
+            '<div class="wmeta" id="wsources" style="margin-top:12px"></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="joincard"><p>Where applicable, sales tax may be added to your purchase</p>' +
+          '<a href="/videos" data-link>JOIN NOW</a></div>' +
+      '</div>' +
+      '<div class="wrap"><h2 class="wsec-title">Featured Scenes</h2><div id="featured">' + gridHTML(pickSimilar(scene, 12)) + '</div></div>' +
+    '</div>';
+  }
+
+  function pickSimilar(scene, count) {
+    var scored = state.all.filter(function (s) { return s.slug !== scene.slug; }).map(function (s) {
+      var score = 0;
+      (s.tags || []).forEach(function (t) { if ((scene.tags || []).indexOf(t) !== -1) score += 1; });
+      (s.actors || []).forEach(function (a) {
+        if ((scene.actors || []).some(function (x) { return x.slug === a.slug; })) score += 2;
+      });
+      return { s: s, score: score };
+    }).sort(function (a, b) { return b.score - a.score || b.s.dur - a.s.dur; });
+    return scored.slice(0, count).map(function (x) { return x.s; });
+  }
+
+  function loadWatch(slug) {
+    fetch('/api/scene/' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (data) {
+      var scene = data.scene || {};
+      var box = $('#wdescbox');
+      if (box && scene.desc) { $('#wdesc').textContent = scene.desc; box.hidden = false; }
+      var feat = $('#featured');
+      if (feat && data.similar && data.similar.length) feat.innerHTML = gridHTML(data.similar);
+      var srcBox = $('#wsources');
+      if (srcBox && scene.sources && scene.sources.length) {
+        srcBox.innerHTML = 'Runtime ' + esc(scene.durText) + ' · source: ' + scene.sources.map(function (s) {
+          var href = s.page || s.embed || '#';
+          return '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(s.name) + ' ↗</a>';
+        }).join(' · ');
+      }
+    }).catch(function () {});
+  }
+
+  function initPlayer(slug) {
+    var player = $('#player');
+    var playbtn = $('#playbtn');
+    if (!player || !playbtn) return;
+    var started = false;
+    var watchdog = null;
+
+    function clearWatch() { if (watchdog) { clearTimeout(watchdog); watchdog = null; } }
+
+    function start() {
+      if (started) return;
+      started = true;
+      var scene = findScene(slug) || {};
+      var poster = player.querySelector('.poster');
+      if (poster) poster.remove();
+      playbtn.remove();
+      var video = document.createElement('video');
+      video.id = 'player-video';
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.autoplay = true;
+      video.preload = 'auto';
+      video.poster = scene.art || scene.thumb || '';
+      var load = document.createElement('div');
+      load.className = 'pload';
+      load.id = 'pload';
+      load.textContent = 'LOADING FULL-LENGTH STREAM…';
+      player.appendChild(video);
+      player.appendChild(load);
+      video.addEventListener('loadeddata', function () { clearWatch(); load.hidden = true; });
+      video.addEventListener('playing', function () { clearWatch(); load.hidden = true; });
+      video.addEventListener('canplay', function () { clearWatch(); load.hidden = true; });
+      video.addEventListener('error', function () { clearWatch(); fallback(slug); });
+      watchdog = setTimeout(function () { if (video.readyState < 2) fallback(slug); }, 12000);
+      video.src = '/api/stream/' + encodeURIComponent(slug);
+      var p = video.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+
+    playbtn.addEventListener('click', start);
+  }
+
+  function fallback(slug) {
+    var player = $('#player');
+    if (!player || player.getAttribute('data-fallback') === '1') return;
+    player.setAttribute('data-fallback', '1');
+    var load = $('#pload');
+    if (load) load.textContent = 'OPENING MIRROR PLAYER…';
+    fetch('/api/embed/' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (data) {
+      var video = $('#player-video');
+      if (load) load.remove();
+      if (data && data.embed) {
+        if (video) video.remove();
+        var iframe = document.createElement('iframe');
+        iframe.src = data.embed;
+        iframe.setAttribute('allowfullscreen', '');
+        iframe.setAttribute('referrerpolicy', 'no-referrer');
+        iframe.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
+        player.appendChild(iframe);
+      } else {
+        mirrorMessage(player, video, data && data.page);
+      }
+    }).catch(function () { mirrorMessage(player, $('#player-video'), null); });
+  }
+
+  function mirrorMessage(player, video, page) {
+    if (video) video.remove();
+    var msg = document.createElement('div');
+    msg.className = 'pmsg';
+    msg.innerHTML = 'The stream could not be reached right now.<br>' +
+      (page ? '<a href="' + esc(page) + '" target="_blank" rel="noopener">Watch the full scene on the source site ↗</a>' : '');
+    player.appendChild(msg);
+  }
+
+  // ---------- girls / models ----------
+  function girlsView() {
+    return '<div class="wrap">' +
+      '<div class="pghead"><h1 class="pgtitle">Ass Parade Girls</h1>' +
+      '<div class="pgcount"><b>' + state.models.length + '</b><span>MODELS · FULL-LENGTH SCENES ONLY</span></div></div>' +
+      '<div class="girls-grid" style="margin-top:10px">' + state.models.map(modelCardHTML).join('') + '</div>' +
+    '</div>';
+  }
+
+  function modelView(slug) {
+    var model = state.models.filter(function (m) { return m.slug === slug; })[0];
+    if (!model) return '<div class="wrap"><div class="pghead"><h1>Model not found</h1></div></div>';
+    var list = state.all.filter(function (s) {
+      return (s.actors || []).some(function (a) { return a.slug === slug; });
+    });
+    var page = Math.max(1, parseInt(qs('page') || '1', 10) || 1);
+    var pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+    if (page > pages) page = pages;
+    var slice = list.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+    return '<div class="wrap">' +
+      '<div class="modelnav"><a href="/girls" data-link>Ass Parade Girls</a> / ' + esc(model.name) + '</div>' +
+      '<div class="modelhead"><h1>' + esc(model.name) + '</h1>' +
+        '<p>' + list.length + ' full-length AssParade videos · 30:00+ · free</p></div>' +
+      '<div style="margin-top:10px">' + gridHTML(slice) + '</div>' +
+      pagerHTML(list.length, page) +
+    '</div>';
+  }
+
+  // ---------- router ----------
+  function render() {
+    var path = decodeURIComponent(location.pathname);
+    var html;
+    if (!state.loaded) return;
+    if (path === '/' || path === '') {
+      html = homeView();
+    } else if (path === '/videos' || path === '/videos/') {
+      html = videosView();
+    } else if (/^\/video\/[^/]+\/[^/]+/.test(path)) {
+      var slug = path.split('/').pop();
+      html = watchView(slug);
+    } else if (path === '/girls' || path === '/girls/') {
+      html = girlsView();
+    } else if (path.indexOf('/model/') === 0) {
+      html = modelView(path.slice('/model/'.length).replace(/\/$/, ''));
+    } else if (path.indexOf('/tag/') === 0) {
+      html = videosView();
+    } else {
+      html = '<div class="wrap"><div class="pghead"><h1>404</h1><p><a href="/" data-link>Home</a></p></div></div>';
+    }
+    app.innerHTML = html;
+    afterRender(path);
+    markNav(path);
+    setTitle(path);
+  }
+
+  function afterRender(path) {
+    if (path === '/' || path === '') initPromo();
+    if (/^\/video\//.test(path)) {
+      var slug = path.split('/').pop();
+      initPlayer(slug);
+      loadWatch(slug);
+      var head = $('#acchead');
+      if (head) {
+        head.addEventListener('click', function () {
+          var body = $('#accbody');
+          var open = body.hidden;
+          body.hidden = !open;
+          head.classList.toggle('open', open);
+          head.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+      }
+    }
+    var w = $('.watch');
+    document.body.classList.toggle('on-watch', !!w);
+  }
+
+  function setTitle(path) {
+    var base = 'AssParade | Exclusive Big Ass Videos';
+    var title = base;
+    if (/^\/video\//.test(path)) {
+      var scene = findScene(path.split('/').pop());
+      if (scene) title = scene.title + ' — AssParade';
+    } else if (path.indexOf('/model/') === 0) {
+      var slug = path.slice('/model/'.length);
+      var m = state.models.filter(function (x) { return x.slug === slug; })[0];
+      title = (m ? m.name : 'Model') + ' — AssParade';
+    } else if (path.indexOf('/girls') === 0) {
+      title = 'Ass Parade Girls — AssParade';
+    } else if (path.indexOf('/videos') === 0) {
+      title = 'AssParade Videos | Full-Length HD Scenes';
+    }
+    document.title = title;
+  }
+
+  function markNav(path) {
+    $$('.nav a[data-nav]').forEach(function (a) {
+      var href = a.getAttribute('href');
+      var on = href === '/' ? path === '/' : path.indexOf(href) === 0;
+      a.classList.toggle('on', on);
+    });
+  }
+
+  // ---------- promo slider ----------
+  function initPromo() {
+    var track = $('#promo-track');
+    if (!track) return;
+    var slides = track.children.length;
+    if (slides < 2) return;
+    var index = 0;
+    var timer = null;
+    var dots = $$('#promo-dots i');
+    function show(i) {
+      index = (i + slides) % slides;
+      track.style.transform = 'translateX(' + (-index * 100) + '%)';
+      dots.forEach(function (d, n) { d.classList.toggle('on', n === index); });
+    }
+    function auto() {
+      if (timer) clearInterval(timer);
+      timer = setInterval(function () { show(index + 1); }, 6000);
+    }
+    var prev = $('#promo-prev');
+    var next = $('#promo-next');
+    if (prev) prev.addEventListener('click', function (e) { e.preventDefault(); show(index - 1); auto(); });
+    if (next) next.addEventListener('click', function (e) { e.preventDefault(); show(index + 1); auto(); });
+    auto();
+  }
+
+  // ---------- global bindings ----------
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[data-link]') : null;
+    if (a) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+      e.preventDefault();
+      closeDrawer();
+      go(a.getAttribute('href'));
+      return;
+    }
+    var menuBtn = e.target.closest ? e.target.closest('[data-menu]') : null;
+    if (menuBtn) {
+      var name = menuBtn.getAttribute('data-menu');
+      state.menu = state.menu === name ? '' : name;
+      render();
+      return;
+    }
+    var setBtn = e.target.closest ? e.target.closest('[data-set]') : null;
+    if (setBtn) {
+      var key = setBtn.getAttribute('data-set');
+      var val = setBtn.getAttribute('data-val');
+      var params = { q: qs('q'), tag: qs('tag'), year: qs('year'), sort: qs('sort') };
+      params[key === 'tag' ? 'tag' : key] = val;
+      if (key === 'sort' && val === 'newest') params.sort = '';
+      state.menu = '';
+      go(videosUrl(params));
+      return;
+    }
+    var pg = e.target.closest ? e.target.closest('[data-pg]') : null;
+    if (pg) {
+      var params2 = { q: qs('q'), tag: qs('tag'), year: qs('year'), sort: qs('sort') };
+      params2.page = pg.getAttribute('data-pg');
+      if (location.pathname.indexOf('/model/') === 0) {
+        go(location.pathname + '?page=' + encodeURIComponent(params2.page));
+      } else {
+        go(videosUrl(params2));
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (state.menu && !e.target.closest('.fmenu') && !e.target.closest('[data-menu]')) {
+      state.menu = '';
+      render();
+    }
+  });
+
+  window.addEventListener('popstate', function () { state.menu = ''; render(); });
+
+  // header search
+  var searchRow = $('#searchrow');
+  var hsearch = $('#hsearch');
+  if (hsearch && searchRow) {
+    hsearch.addEventListener('click', function () {
+      searchRow.hidden = !searchRow.hidden;
+      if (!searchRow.hidden) { var inp = $('#searchinput'); if (inp) inp.focus(); }
+    });
+  }
+  var searchForm = $('#searchform');
+  if (searchForm) {
+    searchForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var q = ($('#searchinput').value || '').trim();
+      if (searchRow) searchRow.hidden = true;
+      go(videosUrl({ q: q }));
+    });
+  }
+  var searchClose = $('#searchclose');
+  if (searchClose && searchRow) searchClose.addEventListener('click', function () { searchRow.hidden = true; });
+
+  // drawer
+  var drawer = $('#drawer');
+  var scrim = $('#scrim');
+  var burger = $('#burger');
+  function closeDrawer() { if (drawer) drawer.hidden = true; if (scrim) scrim.hidden = true; }
+  if (burger && drawer && scrim) {
+    burger.addEventListener('click', function () {
+      drawer.hidden = false; scrim.hidden = false;
+    });
+    scrim.addEventListener('click', closeDrawer);
+  }
+
+  // back to top
+  var totop = $('#totop');
+  if (totop) {
+    window.addEventListener('scroll', function () {
+      totop.hidden = window.scrollY < 600;
+    }, { passive: true });
+    totop.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  }
+
+  // age gate
+  var gate = $('#gate');
+  function initGate() {
+    if (!gate) return;
+    var ok = false;
+    try { ok = localStorage.getItem('ap_age_ok') === '1'; } catch (err) { ok = false; }
+    if (ok) return;
+    gate.hidden = false;
+    var enter = $('#gate-enter');
+    if (enter) enter.addEventListener('click', function () {
+      try { localStorage.setItem('ap_age_ok', '1'); } catch (err) {}
+      gate.hidden = true;
+    });
+  }
+
+  // boot
+  function boot() {
+    initGate();
+    fetch('/api/scenes').then(function (r) { return r.json(); }).then(function (data) {
+      state.all = data.scenes || [];
+      state.models = data.models || [];
+      state.tags = data.tags || [];
+      state.loaded = true;
+      render();
+    }).catch(function (err) {
+      app.innerHTML = '<div class="wrap loading-note">Could not load the catalogue: ' + esc(err.message) + '</div>';
+    });
+  }
+
+  boot();
+})();

@@ -1,0 +1,113 @@
+"""Catalog run: AssParade's own catalogue -> free full-length hosts -> data/.
+
+Writes:
+  data/scenes.json  the site's whole catalogue: scenes with their studio metadata
+                    (title, date, runtime, cast, tags, description, poster, views)
+                    and the free-host sources that carry the full scene
+  data/status.json  the run's own report: counts, per-host notes, errors
+
+A scene only reaches scenes.json when its studio runtime is 30 minutes or longer and
+at least one free host carries it — Olivia's rule is full length only.
+"""
+import datetime
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import catalog          # noqa: E402
+import match            # noqa: E402
+from hosts import scrape_all  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(ROOT, "data")
+
+# host -> (server.js SOURCES key, how to pull the host's own id out of its page URL)
+HOST_SOURCES = {
+    "porntrex.com": ("pt", lambda page, embed: _grab(r"/video/(\d+)/", page)),
+    "fpo.xxx": ("fpo", lambda page, embed: _grab(r"/video/(\d+)/", page)),
+    "eporner.com": ("ep", lambda page, embed: _grab(r"video-([A-Za-z0-9]+)", page or embed)),
+    "faplane.com": ("fp", lambda page, embed: _grab(r"/video/(\d+)/", page)),
+    "hqporner.com": ("hq", lambda page, embed: _grab(r"/hdporn/(\d+)", page)),
+    "allpornstream.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
+}
+MAX_SCENES = 1500
+
+
+def main():
+    generated = _now()
+    catalog_rows, catalog_notes = catalog.scrape()
+    sources, host_notes = scrape_all()
+    matched = match.build(catalog_rows, sources)
+    scenes = []
+    for scene in matched:
+        final = _final(scene)
+        if final["sources"]:
+            scenes.append(final)
+        if len(scenes) >= MAX_SCENES:
+            break
+    payload = {
+        "generated": generated,
+        "catalog_total": len(catalog_rows),
+        "count": len(scenes),
+        "scenes": scenes,
+    }
+    _write("scenes.json", payload)
+    status = {
+        "generated": generated,
+        "catalog": catalog_notes,
+        "hosts": host_notes,
+        "raw_sources": len(sources),
+        "matched_scenes": len(matched),
+        "published_scenes": len(scenes),
+        "catalog_total": len(catalog_rows),
+        "sample": [
+            {"id": s["id"], "title": s["title"], "dur": s["dur"],
+             "sources": [x["src"] for x in s["sources"]]}
+            for s in scenes[:8]
+        ],
+    }
+    _write("status.json", status)
+    print(json.dumps(status, indent=2))
+
+
+def _final(scene):
+    """Swap host names for server.js source codes + ids, dropping anything unmapped."""
+    out_sources = []
+    for src in scene["sources"]:
+        mapped = HOST_SOURCES.get(src["host"])
+        if not mapped:
+            continue
+        code, grab_id = mapped
+        vid = grab_id(src.get("page", ""), src.get("embed", ""))
+        if not vid:
+            continue
+        out_sources.append({
+            "src": code,
+            "id": vid,
+            "dur": src.get("dur") or 0,
+            "page": src.get("page", ""),
+            "embed": src.get("embed", ""),
+        })
+    return {**scene, "sources": out_sources}
+
+
+def _grab(pattern, text):
+    found = re.search(pattern, text or "")
+    return found.group(1) if found else ""
+
+
+def _write(name, payload):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(os.path.join(DATA_DIR, name), "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+if __name__ == "__main__":
+    main()

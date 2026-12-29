@@ -1,0 +1,10 @@
+{
+  "name": "assparade",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AssParade clone — every scene, full length, free",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
