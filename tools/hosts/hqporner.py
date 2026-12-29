@@ -1,20 +1,30 @@
-"""m.hqporner.com — AssParade search (6 hits); the watch page holds the mydaddy.cc embed."""
+"""m.hqporner.com — AssParade search; the watch page holds the mydaddy.cc embed."""
 import re
 
 from hosts import listing
 
-SEARCH = "https://m.hqporner.com/?q=assparade"
+SEARCHES = ("https://hqporner.com/?q=assparade", "https://m.hqporner.com/?q=assparade")
 VIDEO_RE = re.compile(r'href="(?:https?://(?:m\.)?hqporner\.com)?(/hdporn/(\d+)-[^"]+)"')
 
 
 def scrape():
-    out, seen = [], set()
-    for href, dur in listing.crawl(SEARCH, VIDEO_RE):
-        url = href if href.startswith("http") else "https://m.hqporner.com" + href
-        if url in seen:
+    out, seen, last_err = [], set(), None
+    for search in SEARCHES:
+        try:
+            found = listing.crawl(search, VIDEO_RE)
+        except Exception as err:  # noqa: BLE001 - one blocked hostname leaves the other to try
+            last_err = err
             continue
-        seen.add(url)
-        out.append(entry(url, dur))
+        for href, dur in found:
+            url = href if href.startswith("http") else "https://m.hqporner.com" + href
+            if url in seen:
+                continue
+            seen.add(url)
+            out.append(entry(url, dur))
+        if out:
+            break
+    if not out and last_err:
+        raise last_err
     return out
 
 

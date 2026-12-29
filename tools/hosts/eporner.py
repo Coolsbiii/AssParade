@@ -1,8 +1,11 @@
-"""eporner.com — the free API (keyword search) plus the two AssParade tag pages."""
+"""eporner.com — the free API (keyword search), the two AssParade tag pages, and
+one API query per AssParade performer (their uploads are often titled by name only;
+the runtime match is what confirms them)."""
 import json
 import re
 
 import net
+import util
 from hosts import listing
 
 SITE = "https://www.eporner.com"
@@ -12,10 +15,19 @@ API_PER_PAGE = 100
 API_MAX_PAGES = 10
 TAG_BASES = (SITE + "/tag/ass-parade/", SITE + "/tag/assparade/")
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?eporner\.com)?(/video-([A-Za-z0-9]+)/[^"]*)"')
+WANTS_NAMES = True
+NAME_WORKERS = 6
 
 
-def scrape():
+def scrape(names=()):
     out, seen = _api_entries()
+    _tag_entries(out, seen)
+    if names:
+        _name_entries(names, out, seen)
+    return out
+
+
+def _tag_entries(out, seen):
     for base in TAG_BASES:
         for href, dur in listing.crawl(base, VIDEO_RE):
             url = href if href.startswith("http") else SITE + href
@@ -28,7 +40,34 @@ def scrape():
             seen.add(vid)
             slug = url.split(f"video-{vid}/", 1)[-1].strip("/") or vid
             out.append(entry(vid, slug.replace("-", " "), dur, url))
-    return out
+
+
+def _name_entries(names, out, seen):
+    """Performer searches: one API call each, pooled and bounded; failures are silent."""
+    def query(name):
+        url = f"{API}?query={name.replace(' ', '+')}&per_page={API_PER_PAGE}&page=1&order=longest&format=json"
+        try:
+            payload = json.loads(net.fetch(url))
+        except Exception:  # noqa: BLE001 - one bad query is not a dead host
+            return []
+        return payload.get("videos") or []
+
+    for videos in util.pool_map_safe(query, names, workers=NAME_WORKERS):
+        if not isinstance(videos, list):
+            continue
+        for video in videos:
+            vid = str(video.get("id") or "")
+            if not vid or vid in seen:
+                continue
+            seen.add(vid)
+            out.append({
+                "host": "eporner.com",
+                "title": video.get("title") or vid,
+                "dur": int(video.get("length_sec") or 0),
+                "page": video.get("url") or f"{SITE}/video-{vid}/",
+                "embed": video.get("embed") or f"{SITE}/embed/{vid}/",
+                "direct": True,
+            })
 
 
 def _api_entries():

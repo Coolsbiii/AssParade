@@ -32,6 +32,7 @@ HOST_SOURCES = {
     "faplane.com": ("fp", lambda page, embed: _grab(r"/video/(\d+)/", page)),
     "hqporner.com": ("hq", lambda page, embed: _grab(r"/hdporn/(\d+)", page)),
     "allpornstream.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
+    "pornstellar.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
 }
 MAX_SCENES = 1500
 
@@ -39,7 +40,7 @@ MAX_SCENES = 1500
 def main():
     generated = _now()
     catalog_rows, catalog_notes = catalog.scrape()
-    sources, host_notes = scrape_all()
+    sources, host_notes = scrape_all(catalog_rows)
     matched = match.build(catalog_rows, sources)
     scenes = []
     for scene in matched:
@@ -55,6 +56,14 @@ def main():
         "scenes": scenes,
     }
     _write("scenes.json", payload)
+    _write("sources.json", [
+        {"host": s.get("host", ""), "title": s.get("title", ""), "dur": s.get("dur", 0), "page": s.get("page", "")}
+        for s in sources if isinstance(s, dict) and s.get("host")
+    ][:3000])
+    by_host = {}
+    for scene in scenes:
+        for src in scene["sources"]:
+            by_host[src["src"]] = by_host.get(src["src"], 0) + 1
     status = {
         "generated": generated,
         "catalog": catalog_notes,
@@ -62,6 +71,7 @@ def main():
         "raw_sources": len(sources),
         "matched_scenes": len(matched),
         "published_scenes": len(scenes),
+        "published_by_host": by_host,
         "catalog_total": len(catalog_rows),
         "sample": [
             {"id": s["id"], "title": s["title"], "dur": s["dur"],

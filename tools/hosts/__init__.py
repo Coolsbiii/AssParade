@@ -4,25 +4,45 @@ A source entry is {host, title, dur, page, embed, direct}:
   page   — the host's own watch page
   embed  — the URL our player iframes ("" when the host gave us no player route)
   direct — True when `embed` is a real player route, False when it is the page
+
+Modules that set WANTS_NAMES get the catalogue's female performers as their one
+argument, so a host can also be searched per performer (durations still have to
+match the studio runtime before anything is published).
 """
 import importlib
 
-MODULES = ("porntrex", "fpo", "eporner", "faplane", "hqporner", "allpornstream")
+MODULES = ("porntrex", "fpo", "eporner", "faplane", "hqporner", "allpornstream", "pornstellar")
+MAX_NAMES = 600
 
 
-def scrape_all():
+def scrape_all(catalog_rows=None):
     """Every host, one module at a time; a dead host yields an error note, never a crash."""
+    names = _performer_names(catalog_rows)
     entries, notes = [], {}
     for name in MODULES:
         module = importlib.import_module(f"hosts.{name}")
         try:
-            found = module.scrape()
+            found = module.scrape(names) if getattr(module, "WANTS_NAMES", False) else module.scrape()
             found = _finish(module, found)
             notes[name] = {"items": len(found), "with_embed": sum(1 for e in found if e.get("embed"))}
             entries.extend(found)
         except Exception as err:  # noqa: BLE001 - the room failing is not the bench failing
             notes[name] = {"items": 0, "error": str(err)}
     return entries, notes
+
+
+def _performer_names(catalog_rows):
+    """Performer names worth a host search: female cast with a two-word name, most credited first."""
+    counts = {}
+    for scene in catalog_rows or []:
+        for actor in scene.get("actors") or []:
+            name = (actor.get("name") or "").strip()
+            if not name or len(name.split()) < 2:
+                continue
+            if actor.get("gender") and actor.get("gender") != "female":
+                continue
+            counts[name] = counts.get(name, 0) + 1
+    return [n for n, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_NAMES]]
 
 
 def _finish(module, found):

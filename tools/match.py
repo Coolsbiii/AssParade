@@ -74,7 +74,7 @@ def _score(src, src_tokens, src_names, scene, scene_tokens, names):
         return 3.0 + sim
     if sim >= TITLE_ONLY_OK:
         return 2.0 + sim
-    if actor and dur_near and sim >= 0.2:
+    if actor and dur_near:
         return 1.0 + sim
     return 0.0
 
