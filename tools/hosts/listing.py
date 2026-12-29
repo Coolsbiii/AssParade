@@ -17,7 +17,7 @@ PAGE_TEMPLATES = ("{base}?page={n}", "{base}&page={n}", "{base}/{n}/", "{base}/p
                   "{base}?p={n}", "{base}&p={n}")
 MAX_PAGES = 8
 SLEEP_S = 0.15
-WINDOW_CHARS = 1200
+WINDOW_CHARS = 3200
 PAIR_RE = re.compile(r"(\d{1,2}:\d{2}(?::\d{2})?)\s*/\s*(\d{1,2}:\d{2}(?::\d{2})?)")
 
 
@@ -64,10 +64,8 @@ def crawl(base, href_re, max_pages=MAX_PAGES):
 def _collect(html, href_re, seen):
     fresh = 0
     for url, window in cards(html, href_re):
-        dur = duration_of(window)
-        if url not in seen:
-            seen[url] = dur
-            fresh += 1
-        elif dur and not seen[url]:
-            seen[url] = dur
+        if url in seen:
+            continue  # a card repeats its link (thumb, then title); the first window holds the runtime
+        seen[url] = duration_of(window)
+        fresh += 1
     return fresh

@@ -16,10 +16,10 @@ import util
 
 FULL_LENGTH_S = 30 * 60
 DUR_TOLERANCE_S = 3        # same file, same seconds
-DUR_NEAR_S = 15            # re-encode drift tolerated with a performer name + title overlap
-TITLE_ONLY_OK = 0.65       # title alone is close enough when the runtime drifted
+DUR_NEAR_S = 10            # re-encode drift tolerated with a performer name + title overlap
+TITLE_ONLY_OK = 0.7        # title alone is close enough when the runtime drifted
 TITLE_AND_DUR_OK = 0.25    # a few title words plus the exact runtime
-ACTOR_NEAR_OK = 0.15
+ACTOR_NEAR_OK = 0.25
 MAX_PER_HOST = 2           # duplicate uploads of one scene on one host
 MAX_SOURCES = 6
 HOST_RANK = {
