@@ -32,9 +32,10 @@
   function qs(name) { return new URLSearchParams(location.search).get(name) || ''; }
   function watchHref(s) { return '/video/' + s.id + '/' + encodeURIComponent(s.slug); }
   function modelHref(m) { return '/model/' + encodeURIComponent(m.slug); }
-  function tagHref(t) { return '/tag/' + encodeURIComponent(slugify(t)); }
+  function tagHref(t) { return '/videos?tag=' + encodeURIComponent(slugify(t)); }
 
   function go(url, replace) {
+    state.menu = '';
     if (replace) history.replaceState({}, '', url); else history.pushState({}, '', url);
     render();
     window.scrollTo(0, 0);
@@ -369,7 +370,7 @@
       video.addEventListener('playing', function () { clearWatch(); load.hidden = true; });
       video.addEventListener('canplay', function () { clearWatch(); load.hidden = true; });
       video.addEventListener('error', function () { clearWatch(); fallback(slug); });
-      watchdog = setTimeout(function () { if (video.readyState < 2) fallback(slug); }, 12000);
+      watchdog = setTimeout(function () { if (video.readyState < 2) fallback(slug); }, 20000);
       video.src = '/api/stream/' + encodeURIComponent(slug);
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
@@ -455,6 +456,7 @@
     } else if (path.indexOf('/model/') === 0) {
       html = modelView(path.slice('/model/'.length).replace(/\/$/, ''));
     } else if (path.indexOf('/tag/') === 0) {
+      history.replaceState({}, '', '/videos?tag=' + encodeURIComponent(path.slice('/tag/'.length)));
       html = videosView();
     } else {
       html = '<div class="wrap"><div class="pghead"><h1>404</h1><p><a href="/" data-link>Home</a></p></div></div>';

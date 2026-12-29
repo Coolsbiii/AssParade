@@ -25,7 +25,7 @@ def scrape():
     for href, dur in listing.crawl(BASE, VIDEO_RE):
         url = href if href.startswith("http") else SITE + href
         out.append(entry(url, dur))
-    return util.pool_map_safe(_with_embed, out, workers=4)
+    return util.pool_map_safe(_with_embed, out, workers=8)
 
 
 def _with_embed(entry):

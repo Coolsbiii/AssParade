@@ -9,9 +9,6 @@ BASES = (
     SITE + "/search/assparade/",
     SITE + "/search/assparade/latest-updates/",
     SITE + "/search/assparade/longest/",
-    SITE + "/search/assparade/most-popular/",
-    SITE + "/search/assparade/top-rated/",
-    SITE + "/search/ass-parade/thirty-all-min/",
     SITE + "/tags/ass-parade/",
     SITE + "/tags/assparade/",
 )
