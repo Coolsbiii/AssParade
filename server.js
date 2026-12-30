@@ -71,6 +71,11 @@ const SOURCES = {
     page: (id) => `https://hooporn.com/watch/${id}`,
     embed: () => null, // resolved at play time to the vid.hooporn.com iframe
   },
+  tx: {
+    name: 'TXXX', referer: 'https://txxx.com/', kind: 'kvs',
+    page: (id) => `https://txxx.com/videos/${id}/`,
+    embed: (id) => `https://txxx.com/embed/${id}/`,
+  },
   hq: {
     name: 'HQPorner', referer: 'https://hqporner.com/', kind: 'hq',
     page: null, embed: null,
