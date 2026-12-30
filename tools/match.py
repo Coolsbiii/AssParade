@@ -31,8 +31,9 @@ COMPILATION_RE = re.compile(
     r"all\s+stars|mix\s*\d+)\b", re.I)
 HOST_RANK = {
     "porntrex.com": 0, "megatube.xxx": 1, "freepornvideos.xxx": 1, "fpo.xxx": 2, "txxx.com": 2,
-    "eporner.com": 3, "upornia.com": 3, "xvideos.com": 3, "tnaflix.com": 3, "faplane.com": 4,
-    "hooporn.com": 5, "hqporner.com": 5, "allpornstream.com": 6, "pornstellar.com": 6,
+    "eporner.com": 3, "upornia.com": 3, "xvideos.com": 3, "xnxx.com": 3, "tnaflix.com": 3,
+    "faplane.com": 4, "hooporn.com": 5, "hqporner.com": 5, "allpornstream.com": 6,
+    "pornstellar.com": 6,
 }
 
 

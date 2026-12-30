@@ -41,6 +41,7 @@ HOST_SOURCES = {
     "allpornstream.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
     "pornstellar.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
     "xvideos.com": ("xv", lambda page, embed: _grab(r"/video\.([^/?#]+)", page or embed)),
+    "xnxx.com": ("xn", lambda page, embed: _grab(r"/video-([a-z0-9]+)", page or embed)),
     "tnaflix.com": ("tn", lambda page, embed: _grab(r"/video(\d+)", page or embed)),
 }
 MAX_SCENES = 1500

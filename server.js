@@ -88,6 +88,10 @@ const SOURCES = {
     name: 'xVideos', referer: 'https://www.xvideos.com/', kind: 'xv',
     page: null, embed: null, // resolved at play time to the watch page's signed mp4
   },
+  xn: {
+    name: 'XNXX', referer: 'https://www.xnxx.com/', kind: 'xv',
+    page: null, embed: null,
+  },
   tn: {
     name: 'TNAFlix', referer: 'https://www.tnaflix.com/', kind: 'tn',
     page: null, embed: null,
