@@ -4,6 +4,7 @@ watch page carries signed mp4 <source> tags (size = quality height); the server 
 biggest one at play time."""
 import html as htmllib
 import re
+import urllib.parse
 
 import net
 import util
@@ -14,9 +15,11 @@ KEYWORDS = ("assparade", "ass parade")
 MAX_PAGES = 40
 FULL_LENGTH_S = 30 * 60
 CARD_SPLIT = '<div data-vid="'
+WANTS_NAMES = True
+NAME_WORKERS = 6
 
 
-def scrape():
+def scrape(names=()):
     out, seen = [], set()
     for keyword in KEYWORDS:
         for page in range(1, MAX_PAGES + 1):
@@ -34,7 +37,27 @@ def scrape():
                     out.append(entry(card))
             if not fresh:
                 break
+    _name_sweep(out, seen, names)
     return out
+
+
+def _name_sweep(out, seen, names):
+    """One relevance page per performer; the search word rides along as the actor hint."""
+    def query(name):
+        try:
+            page_html = net.fetch(SEARCH.format(q=urllib.parse.quote_plus(name), page=1))
+        except Exception:  # noqa: BLE001 - a dead search page just skips the name
+            return []
+        return _cards(page_html)
+
+    for name, cards in zip(names, util.pool_map_safe(query, names, workers=NAME_WORKERS)):
+        if not isinstance(cards, list):
+            continue
+        for card in cards:
+            if card["vid"] in seen or card["dur"] < FULL_LENGTH_S:
+                continue
+            seen.add(card["vid"])
+            out.append(entry(card, name))
 
 
 def _cards(page_html):
@@ -53,7 +76,7 @@ def _cards(page_html):
     return out
 
 
-def entry(card):
+def entry(card, query=""):
     return {
         "host": "tnaflix.com",
         "title": card["title"] or card["vid"],
@@ -61,7 +84,7 @@ def entry(card):
         "page": card["href"],
         "embed": "",
         "direct": False,
-        "query": "",
+        "query": query,
     }
 
 

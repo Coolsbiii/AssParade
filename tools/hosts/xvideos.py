@@ -1,10 +1,13 @@
 """xvideos.com — the archive of full-length BangBros/AssParade uploads ("VOLLVIDEO",
-"Classic Ass Parade Scene ..."). Search is the listing: /?k=<q>&durf=20min_more&sort=length,
-pages behind &p=N (0-based). Cards print the runtime only to the minute ("57 Min"), so the
-watch page is asked for the exact one: og:duration, the original title and its /pornstars/
-links. The watch page carries the mp4 URLs itself (html5player.setVideoUrlHigh / Low).
+"Classic Ass Parade Scene ..."). Two listings: search (/?k=<q>&durf=20min_more&sort=length,
+pages behind &p=N, 0-based) and the Ass Parade channel's own video feed
+(/channels/ass_parade/videos/best/<page>, 36 JSON cards a page). Both print the runtime
+only to the minute ("57 Min"), so the watch page is asked for the exact one: og:duration,
+the original title and its /pornstars/ links. The watch page carries the mp4 URLs itself
+(html5player.setVideoUrlHigh / Low).
 """
 import html as htmllib
+import json
 import re
 import urllib.parse
 
@@ -14,6 +17,7 @@ import util
 SITE = "https://www.xvideos.com"
 SEARCH = SITE + "/?k={q}&durf=20min_more&sort=length"
 PAGE_SUFFIX = "&p={page}"
+CHANNEL_FEEDS = ((SITE + "/channels/ass_parade/videos/best/{page}", 30),)
 KEYWORDS = ("assparade", "ass parade")
 KEYWORD_PAGES = 5
 MIN_CARD_S = 28 * 60        # the card rounds to the minute; the watch page decides the rest
@@ -31,6 +35,31 @@ def scrape():
             seen.add(card["eid"])
             if not card["dur"] or card["dur"] >= MIN_CARD_S:
                 cards.append(card)
+    for feed, pages in CHANNEL_FEEDS:
+        for page in range(pages):
+            try:
+                payload = json.loads(net.fetch(feed.format(page=page)))
+            except Exception:  # noqa: BLE001 - a feed that ends early just ends the walk
+                break
+            videos = payload.get("videos") or []
+            if not videos:
+                break
+            fresh = 0
+            for video in videos:
+                eid = str(video.get("eid") or "")
+                if not eid or eid in seen:
+                    continue
+                seen.add(eid)
+                fresh += 1
+                dur = _card_seconds(video.get("d"))
+                if not dur or dur >= MIN_CARD_S:
+                    slug = str(video.get("u") or "").rstrip("/").rsplit("/", 1)[-1]
+                    href = f"/video.{eid}/{slug}" if slug else f"/video.{eid}/"
+                    cards.append({"eid": eid, "href": href, "url": SITE + href,
+                                  "title": htmllib.unescape(str(video.get("tf") or "")),
+                                  "dur": dur})
+            if not fresh:
+                break
     entries = watch_entries(cards[:MAX_WATCH])
     return [entry for entry in entries if entry["dur"] >= FULL_LENGTH_S]
 

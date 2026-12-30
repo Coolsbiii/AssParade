@@ -49,14 +49,8 @@ def _brand_pages(out, seen):
             _take(out, seen, href, dur)
     except Exception:  # noqa: BLE001 - the plain page dying leaves the AJAX pages to try
         pass
-    for page in range(2, BRAND_PAGES + 1):
-        try:
-            found = _items(net.fetch(BRAND_AJAX.format(page=page)))
-        except Exception:  # noqa: BLE001 - a missing page just ends the walk
-            break
-        if not found:
-            break
-        for href, dur in found:
+    for _, html in _ajax_walk(BRAND_AJAX):
+        for href, dur in _items(html):
             _take(out, seen, href, dur)
 
 
@@ -66,15 +60,26 @@ def _keyword_pages(out, seen):
             _take(out, seen, href, dur)
     except Exception:  # noqa: BLE001 - the plain page dying leaves the AJAX pages to try
         pass
-    for page in range(2, SEARCH_PAGES + 1):
-        try:
-            found = _items(net.fetch(SEARCH_AJAX.format(page=page)))
-        except Exception:  # noqa: BLE001 - a missing page just ends the walk
-            break
-        if not found:
-            break
-        for href, dur in found:
+    for _, html in _ajax_walk(SEARCH_AJAX, SEARCH_PAGES):
+        for href, dur in _items(html):
             _take(out, seen, href, dur)
+
+
+def _ajax_walk(template, max_pages=BRAND_PAGES):
+    """Yield (page, html) over an AJAX pager; a flaky page is skipped, three in a row ends it."""
+    misses = 0
+    for page in range(2, max_pages + 1):
+        try:
+            html = net.fetch(template.format(page=page))
+        except Exception:  # noqa: BLE001 - one dead page does not end a 200-page listing
+            misses += 1
+            if misses >= 3:
+                break
+            continue
+        if not _items(html):
+            break
+        misses = 0
+        yield page, html
 
 
 def _name_sweep(out, seen, names):

@@ -296,6 +296,28 @@ function extractTnaflix(html) {
   return best ? best.replace(/&amp;/g, '&') : null;
 }
 
+// xVideos watch pages carry the signed CDN mp4 in html5player; when the player
+// script is missing, the quality links still hold the same signed URLs.
+function extractXvideos(html) {
+  const text = String(html || '').replace(/\\\//g, '/');
+  const player = text.match(/setVideoUrlHigh\('([^']+)'/) || text.match(/setVideoUrlLow\('([^']+)'/);
+  if (player) return player[1];
+  let best = null;
+  let bestHeight = -1;
+  const re = /https:\/\/[^"'\s<>]+?\.mp4\?secure=[^"'\s<>]+/g;
+  let hit;
+  while ((hit = re.exec(text))) {
+    const height = Number((hit[0].match(/video_(\d+)p\.mp4/) || [])[1] || 0);
+    if (height > bestHeight) {
+      best = hit[0];
+      bestHeight = height;
+    }
+  }
+  if (best) return best;
+  const hls = text.match(/setVideoHLS\('([^']+)'/);
+  return hls ? hls[1] : null;
+}
+
 const resolveCache = new Map(); // slug -> { url, embed, src, at }
 
 async function resolveScene(scene) {
@@ -343,10 +365,7 @@ async function resolveScene(scene) {
       } else if (cfg.kind === 'xv') {
         // xVideos: the watch page's html5player holds the signed CDN mp4 URL.
         const html = await fetchText(pageUrl, cfg.referer);
-        const m = html.match(/setVideoUrlHigh\('([^']+)'/)
-          || html.match(/setVideoUrlLow\('([^']+)'/)
-          || html.match(/setVideoHLS\('([^']+)'/);
-        if (m) url = m[1].replace(/\\\//g, '/');
+        url = extractXvideos(html);
       } else if (cfg.kind === 'tn') {
         // TNAFlix: signed mp4 <source> tags; size is the quality height, so take the biggest.
         const html = await fetchText(pageUrl, cfg.referer);
