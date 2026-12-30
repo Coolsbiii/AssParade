@@ -28,6 +28,7 @@ DATA_DIR = os.path.join(ROOT, "data")
 HOST_SOURCES = {
     "porntrex.com": ("pt", lambda page, embed: _grab(r"/video/(\d+)/", page)),
     "megatube.xxx": ("mg", lambda page, embed: _grab(r"/videos/(\d+)/", page)),
+    "freepornvideos.xxx": ("fv", lambda page, embed: _grab(r"/videos/(\d+)/", page)),
     "fpo.xxx": ("fpo", lambda page, embed: _grab(r"/video/(\d+)/", page)),
     "eporner.com": ("ep", lambda page, embed: _grab(r"video-([A-Za-z0-9]+)", page or embed)),
     "faplane.com": ("fp", lambda page, embed: _grab(r"/video/(\d+)/", page)),

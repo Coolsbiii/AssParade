@@ -1,6 +1,10 @@
 """megatube.xxx — the classic BangBros/AssParade archive; the watch page hands out a
-data-hd mp4 (data-sd when HD is missing). Cards print '52m:19s'; a hidden span prints
-the trailer time first, so the longest value in the card window is the scene runtime."""
+data-hd mp4 (data-sd when HD is missing). Listings are 60 cards and the pager is
+AJAX-only: ?mode=async&function=get_block&block_id=list_videos_videos_list_search_result
+&q=assparade&from_videos=NN (page 1 is the plain URL; NN=02 is page 2). Performer pages
+live at /<slug>.pornstar and page the same way (block_id=list_videos_common_videos_list
+&from=NN). Cards print '52m:19s'; a hidden span prints the trailer time first, so the
+longest value in the card window is the scene runtime."""
 import re
 
 import net
@@ -8,39 +12,71 @@ import util
 from hosts import listing
 
 SITE = "https://www.megatube.xxx"
-KEYWORD_URL = SITE + "/search/assparade/"
+SEARCH_URL = SITE + "/search/assparade/"
+SEARCH_AJAX = (SITE + "/search/assparade/?mode=async&function=get_block&block_id="
+               "list_videos_videos_list_search_result&q=assparade&category_ids=&sort_by="
+               "&from_videos={page:02d}&from_albums={page:02d}")
+STAR_URL = SITE + "/{slug}.pornstar"
+STAR_AJAX = (SITE + "/{slug}.pornstar?mode=async&function=get_block&block_id="
+             "list_videos_common_videos_list&duration_from=&duration_to=&category_ids=&"
+             "sort_by=post_date&from={page:02d}")
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?megatube\.xxx)?(/videos/(\d+)/[^"]+)"')
 DUR_RE = re.compile(r"(?<!\d)(\d{1,3})m:(\d{2})s")
 WANTS_NAMES = True
-NAME_WORKERS = 4
+NAME_WORKERS = 6
+SEARCH_PAGES = 9          # plain page 1 + AJAX 02..09 (the keyword listing ran to 8 pages)
+STAR_PAGES = 2            # her pornstar page + one AJAX page (keeps the sweep inside the job timeout)
 
 
 def scrape(names=()):
     out, seen = [], set()
+    _keyword_pages(out, seen)
+    _name_sweep(out, seen, names)
+    return out
+
+
+def _keyword_pages(out, seen):
     try:
-        _take_page(KEYWORD_URL, out, seen)
-    except Exception:  # noqa: BLE001 - the keyword page dying leaves the sweeps to run
+        for href, dur in _items(net.fetch(SEARCH_URL)):
+            _take(out, seen, href, dur)
+    except Exception:  # noqa: BLE001 - the plain page dying leaves the AJAX pages to try
         pass
+    for page in range(2, SEARCH_PAGES + 1):
+        try:
+            found = _items(net.fetch(SEARCH_AJAX.format(page=page)))
+        except Exception:  # noqa: BLE001 - a missing page just ends the walk
+            break
+        if not found:
+            break
+        for href, dur in found:
+            _take(out, seen, href, dur)
+
+
+def _name_sweep(out, seen, names):
     def query(name):
         slug = util.slugify(name)
         if not slug:
             return []
+        items = []
         try:
-            return _items(net.fetch(f"{SITE}/search/{slug}/"))
-        except Exception:  # noqa: BLE001 - one empty search is not a dead host
+            items.extend(_items(net.fetch(STAR_URL.format(slug=slug))))
+        except Exception:  # noqa: BLE001 - no pornstar page for this name: try the next
             return []
+        for page in range(2, STAR_PAGES + 1):
+            try:
+                more = _items(net.fetch(STAR_AJAX.format(slug=slug, page=page)))
+            except Exception:  # noqa: BLE001 - a missing page just ends her walk
+                break
+            if not more:
+                break
+            items.extend(more)
+        return items
 
     for name, items in zip(names, util.pool_map_safe(query, names, workers=NAME_WORKERS)):
         if not isinstance(items, list):
             continue
         for href, dur in items:
             _take(out, seen, href, dur, name)
-    return out
-
-
-def _take_page(base, out, seen):
-    for href, dur in _items(net.fetch(base)):
-        _take(out, seen, href, dur)
 
 
 def _items(html):

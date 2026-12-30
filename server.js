@@ -61,6 +61,11 @@ const SOURCES = {
     page: (id) => `https://www.megatube.xxx/videos/${id}/`,
     embed: () => null,
   },
+  fv: {
+    name: 'FreePornVideos', referer: 'https://www.freepornvideos.xxx/', kind: 'fv',
+    page: (id) => `https://www.freepornvideos.xxx/de/videos/${id}/`,
+    embed: (id) => `https://www.freepornvideos.xxx/de/embed/${id}`,
+  },
   hq: {
     name: 'HQPorner', referer: 'https://hqporner.com/', kind: 'hq',
     page: null, embed: null,
@@ -282,6 +287,12 @@ async function resolveScene(scene) {
         const html = await fetchText(pageUrl, cfg.referer);
         const m = html.match(/data-hd="(https?:\/\/[^"]+)"/i) || html.match(/data-sd="(https?:\/\/[^"]+)"/i);
         if (m) url = m[1];
+      } else if (cfg.kind === 'fv') {
+        // FreePornVideos (KVS): the watch page holds the mp4 in a <source> tag.
+        const html = await fetchText(pageUrl, cfg.referer);
+        const m = html.match(/<source[^>]+src=['"](https?:\/\/[^'"]+\.mp4[^'"]*)['"]/i)
+          || html.match(/"contentUrl"\s*:\s*"([^"]+)"/i);
+        if (m) url = m[1].replace(/\\\//g, '/');
       } else if (cfg.kind === 'kvs') {
         const html = await fetchText(pageUrl, cfg.referer);
         url = extractKvsVideo(html);
