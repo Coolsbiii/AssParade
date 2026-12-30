@@ -1,0 +1,24 @@
+name: probe
+
+# One-off Playwright probe (PussySpace player traffic). Not part of the catalog run.
+on:
+  push:
+    paths: ["tools/probe_*.py", ".github/workflows/probe.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install headless browser
+        run: |
+          python3 -m pip install --quiet playwright==1.49.0
+          python3 -m playwright install --with-deps chromium
+      - name: Run probe
+        run: python3 tools/probe_ps.py

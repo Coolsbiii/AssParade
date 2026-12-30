@@ -17,7 +17,7 @@ BASES = (
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?porntrex\.com)?(/video/(\d+)/[^"]+)"')
 WANTS_NAMES = True
 NAME_WORKERS = 4
-NAME_PAGES = 4           # path pages /search/<slug>/N/ each return a fresh set (74-83 new cards)
+NAME_PAGES = 3           # path pages /search/<slug>/N/ each return a fresh set (74-83 new cards)
 
 
 def scrape(names=()):

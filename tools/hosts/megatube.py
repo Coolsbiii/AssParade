@@ -20,6 +20,12 @@ STAR_URL = SITE + "/{slug}.pornstar"
 STAR_AJAX = (SITE + "/{slug}.pornstar?mode=async&function=get_block&block_id="
              "list_videos_common_videos_list&duration_from=&duration_to=&category_ids=&"
              "sort_by=post_date&from={page:02d}")
+# the whole BangBros network as one listing: 12,779 videos over 213 AJAX pages of 60
+BRAND_URL = SITE + "/bangbros.porn-review"
+BRAND_AJAX = (SITE + "/bangbros.porn-review?mode=async&function=get_block&block_id="
+              "list_videos_common_videos_list&duration_from=&duration_to=&category_ids=&"
+              "sort_by=post_date&from={page:02d}")
+BRAND_PAGES = 220
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?megatube\.xxx)?(/videos/(\d+)/[^"]+)"')
 DUR_RE = re.compile(r"(?<!\d)(\d{1,3})m:(\d{2})s")
 WANTS_NAMES = True
@@ -31,8 +37,27 @@ STAR_PAGES = 2            # her pornstar page + one AJAX page (keeps the sweep i
 def scrape(names=()):
     out, seen = [], set()
     _keyword_pages(out, seen)
+    _brand_pages(out, seen)
     _name_sweep(out, seen, names)
     return out
+
+
+def _brand_pages(out, seen):
+    """Walk the BangBros network listing — AssParade scenes sit inside it too."""
+    try:
+        for href, dur in _items(net.fetch(BRAND_URL)):
+            _take(out, seen, href, dur)
+    except Exception:  # noqa: BLE001 - the plain page dying leaves the AJAX pages to try
+        pass
+    for page in range(2, BRAND_PAGES + 1):
+        try:
+            found = _items(net.fetch(BRAND_AJAX.format(page=page)))
+        except Exception:  # noqa: BLE001 - a missing page just ends the walk
+            break
+        if not found:
+            break
+        for href, dur in found:
+            _take(out, seen, href, dur)
 
 
 def _keyword_pages(out, seen):
