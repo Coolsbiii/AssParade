@@ -3,17 +3,20 @@ studio's own title (slugified). Tube uploads often carry the official title verb
 match.py still demands the studio runtime before anything is published.
 
 Runs as one bounded pool: every task is (host, scene) and every worker holds one request.
+xvideos cards print the minute only, so its task checks the watch page of any card whose
+minute lies inside XV_SLACK_S of the studio runtime before it becomes a source.
 """
 import json
 import urllib.parse
 
 import net
 import util
-from hosts import eporner, fpo, listing, megatube, porntrex
+from hosts import eporner, fpo, listing, megatube, porntrex, xvideos
 
 WORKERS = 8
 MAX_SCENES = 480
 EP_PAGE_SIZE = 20
+XV_SLACK_S = 180           # xvideos cards print the minute only; the watch page has the exact one
 
 
 def sweep(scenes):
@@ -29,6 +32,7 @@ def sweep(scenes):
         tasks.append(("mg", slug))
         if title:
             tasks.append(("ep", title))
+            tasks.append(("xv", (title, scene.get("dur") or 0)))
     found = util.pool_map_safe(_fetch, tasks, workers=WORKERS)
     out = []
     for rows in found:
@@ -49,6 +53,12 @@ def _fetch(task):
         html = net.fetch(f"{megatube.SITE}/search/{key}/")
         return [megatube.entry(_abs(megatube.SITE, href), dur)
                 for href, dur in megatube._items(html)]
+    if host == "xv":
+        query, target = key
+        cards = xvideos.search_cards(query, pages=1)
+        picks = [c for c in cards
+                 if c["dur"] and target and abs(c["dur"] - target) <= XV_SLACK_S][:2]
+        return xvideos.watch_entries(picks)
     if host == "ep":
         query = urllib.parse.quote_plus(key)
         payload = json.loads(net.fetch(

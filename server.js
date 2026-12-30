@@ -84,6 +84,10 @@ const SOURCES = {
     name: 'AllPornStream', referer: 'https://allpornstream.com/', kind: 'embed',
     page: null, embed: null,
   },
+  xv: {
+    name: 'xVideos', referer: 'https://www.xvideos.com/', kind: 'xv',
+    page: null, embed: null, // resolved at play time to the watch page's signed mp4
+  },
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -316,6 +320,13 @@ async function resolveScene(scene) {
           const embedHtml = await fetchText(embed, cfg.referer);
           url = extractKvsVideo(embedHtml);
         }
+      } else if (cfg.kind === 'xv') {
+        // xVideos: the watch page's html5player holds the signed CDN mp4 URL.
+        const html = await fetchText(pageUrl, cfg.referer);
+        const m = html.match(/setVideoUrlHigh\('([^']+)'/)
+          || html.match(/setVideoUrlLow\('([^']+)'/)
+          || html.match(/setVideoHLS\('([^']+)'/);
+        if (m) url = m[1].replace(/\\\//g, '/');
       }
     } catch (err) {
       console.error(`[resolve] ${scene.slug} (${s.src}): ${err.message}`);

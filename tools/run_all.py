@@ -40,6 +40,7 @@ HOST_SOURCES = {
     "hqporner.com": ("hq", lambda page, embed: _grab(r"/hdporn/(\d+)", page)),
     "allpornstream.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
     "pornstellar.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
+    "xvideos.com": ("xv", lambda page, embed: _grab(r"/video\.([^/?#]+)", page or embed)),
 }
 MAX_SCENES = 1500
 

@@ -31,8 +31,8 @@ COMPILATION_RE = re.compile(
     r"all\s+stars|mix\s*\d+)\b", re.I)
 HOST_RANK = {
     "porntrex.com": 0, "megatube.xxx": 1, "freepornvideos.xxx": 1, "fpo.xxx": 2, "txxx.com": 2,
-    "eporner.com": 3, "upornia.com": 3, "faplane.com": 4, "hooporn.com": 5, "hqporner.com": 5,
-    "allpornstream.com": 6, "pornstellar.com": 6,
+    "eporner.com": 3, "upornia.com": 3, "xvideos.com": 3, "faplane.com": 4, "hooporn.com": 5,
+    "hqporner.com": 5, "allpornstream.com": 6, "pornstellar.com": 6,
 }
 
 
@@ -72,13 +72,14 @@ def _best_match(src, ranked, durs, tokens, names):
     src_tokens = set(util.title_tokens(src.get("title", "")))
     src_names = util.name_tokens(src.get("title", ""))
     hint = util.name_tokens(src.get("query", ""))
+    models = src.get("models") or []
     lo = bisect.bisect_left(durs, src_dur - DUR_NEAR_S)
     hi = bisect.bisect_right(durs, src_dur + DUR_NEAR_S)
     best, best_score, ties = None, 0.0, 0
     for i in range(lo, hi):
         scene = ranked[i]
         score = _score(src_dur, src_tokens, src_names, hint, scene,
-                       tokens[scene["slug"]], names[scene["slug"]])
+                       tokens[scene["slug"]], names[scene["slug"]], models)
         if score <= 0:
             continue
         if score > best_score + 0.001:
@@ -90,13 +91,13 @@ def _best_match(src, ranked, durs, tokens, names):
     return best
 
 
-def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names):
+def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names, models=()):
     sim = _similarity(src_tokens, scene_tokens)
     scene_dur = scene.get("dur") or 0
     diff = abs(src_dur - scene_dur) if scene_dur else 999
     exact = diff <= DUR_TOLERANCE_S
     near = diff <= DUR_NEAR_S
-    actor = _actor_hit(src_names, names, hint)
+    actor = _actor_hit(src_names, names, hint, models)
     if exact and actor:
         return 4.0 + sim
     if exact and sim >= TITLE_AND_DUR_OK:
@@ -108,13 +109,21 @@ def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names):
     return 0.0
 
 
-def _actor_hit(src_names, names, hint=()):
+def _actor_hit(src_names, names, hint=(), models=()):
     """A performer in the cast: either the host's search word is that performer
-    (per-performer sweeps) or the full two-token name is printed in the title."""
+    (per-performer sweeps), the host tagged her on the page, or the full two-token
+    name is printed in the title."""
     if hint:
         hint = list(hint)
         for name in names:
             if util.name_tokens(name) == hint:
+                return True
+    for model in models:
+        toks = util.name_tokens(model)
+        if len(toks) < 2:
+            continue
+        for name in names:
+            if util.name_tokens(name) == toks:
                 return True
     if not src_names:
         return False
