@@ -23,6 +23,7 @@ const DATA_FILE = path.join(ROOT, 'data', 'scenes.json');
 // scene runs 20:00, and a copy without a studio runtime must be 30:00+ to count.
 const MIN_SECONDS = 1200;
 const MAX_UPSTREAM_BYTES = 256 * 1024; // watch pages are ~100-200 KB; cap protects memory
+const PH_MAX_BYTES = 2 * 1024 * 1024; // Pornhub watch pages are ~1.3 MB (flashvars carry the streams)
 const FETCH_TIMEOUT_MS = 8000;
 const RESOLVE_TTL_MS = 5 * 60 * 1000;
 const UA =
@@ -99,6 +100,11 @@ const SOURCES = {
   ps: {
     name: 'PussySpace', referer: 'https://www.pussyspace.com/', kind: 'embed',
     page: null, embed: null, // watch page allows framing; its own JS resolves the stream
+  },
+  ph: {
+    name: 'Pornhub', referer: 'https://www.pornhub.com/', kind: 'ph',
+    page: (id) => `https://www.pornhub.com/view_video.php?viewkey=${id}`,
+    embed: () => null,
   },
 };
 
@@ -222,7 +228,7 @@ function baseHeaders(referer) {
   };
 }
 
-async function fetchText(url, referer) {
+async function fetchText(url, referer, maxBytes = MAX_UPSTREAM_BYTES) {
   const r = await fetch(url, {
     headers: baseHeaders(referer),
     redirect: 'follow',
@@ -236,7 +242,7 @@ async function fetchText(url, referer) {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.length;
-    if (total > MAX_UPSTREAM_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel();
       break; // watch pages are well under the cap; stop rather than buffer forever
     }
@@ -326,6 +332,25 @@ function extractXvideos(html) {
   return hls ? hls[1] : null;
 }
 
+// Pornhub watch pages list every stream in flashvars' mediaDefinitions; the progressive
+// mp4 URLs are signed and short-lived, so the best quality is read fresh at play time.
+function extractPornhub(html) {
+  const text = String(html || '').replace(/\\\//g, '/');
+  let best = null;
+  let bestQ = -1;
+  const re = /"format"\s*:\s*"mp4"[^{}]{0,40}?"videoUrl"\s*:\s*"([^"]+)"/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const tail = text.slice(m.index, m.index + 500);
+    const q = Number((tail.match(/"quality"\s*:\s*"(\d+)"/) || [])[1] || 0);
+    if (q > bestQ) {
+      best = m[1].replace(/&amp;/g, '&');
+      bestQ = q;
+    }
+  }
+  return best;
+}
+
 const resolveCache = new Map(); // slug -> { url, embed, src, at }
 
 async function resolveScene(scene) {
@@ -378,6 +403,10 @@ async function resolveScene(scene) {
         // TNAFlix: signed mp4 <source> tags; size is the quality height, so take the biggest.
         const html = await fetchText(pageUrl, cfg.referer);
         url = extractTnaflix(html);
+      } else if (cfg.kind === 'ph') {
+        // Pornhub: mediaDefinitions holds the signed progressive mp4 URL for each quality.
+        const html = await fetchText(pageUrl, cfg.referer, PH_MAX_BYTES);
+        url = extractPornhub(html);
       }
     } catch (err) {
       console.error(`[resolve] ${scene.slug} (${s.src}): ${err.message}`);
