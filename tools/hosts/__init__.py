@@ -12,7 +12,7 @@ match the studio runtime before anything is published).
 import importlib
 
 MODULES = ("porntrex", "fpo", "eporner", "faplane", "hqporner", "allpornstream", "pornstellar")
-MAX_NAMES = 600
+MAX_NAMES = 800
 
 
 def scrape_all(catalog_rows=None):

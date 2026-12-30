@@ -11,6 +11,7 @@ runtime of 30 minutes or longer — Olivia's floor: every scene on the site is
 full length.
 """
 import bisect
+import re
 
 import util
 
@@ -22,6 +23,12 @@ TITLE_AND_DUR_OK = 0.25    # a few title words plus the exact runtime
 ACTOR_NEAR_OK = 0.25
 MAX_PER_HOST = 2           # duplicate uploads of one scene on one host
 MAX_SOURCES = 6
+# Olivia's rule: no compilations on the site — a host upload whose title says it is one
+# never becomes a scene's source (its runtime would rarely match a studio scene anyway).
+COMPILATION_RE = re.compile(
+    r"\b(?:comp|comps|compilation|compilations|compiled|vol\.?\s*\d+|volume\s*\d+|"
+    r"best\s+of|best-of|collection|anthology|mega\s?mix|full\s+dvd|special\s+edition|"
+    r"all\s+stars|mix\s*\d+)\b", re.I)
 HOST_RANK = {
     "porntrex.com": 0, "fpo.xxx": 1, "eporner.com": 2,
     "faplane.com": 3, "hqporner.com": 4, "allpornstream.com": 5, "pornstellar.com": 5,
@@ -59,14 +66,18 @@ def _best_match(src, ranked, durs, tokens, names):
     src_dur = src.get("dur") or 0
     if src_dur < FULL_LENGTH_S:
         return None            # the host copy itself must be full length
+    if COMPILATION_RE.search(src.get("title") or ""):
+        return None            # compilations never sit on the site
     src_tokens = set(util.title_tokens(src.get("title", "")))
     src_names = util.name_tokens(src.get("title", ""))
+    hint = util.name_tokens(src.get("query", ""))
     lo = bisect.bisect_left(durs, src_dur - DUR_NEAR_S)
     hi = bisect.bisect_right(durs, src_dur + DUR_NEAR_S)
     best, best_score, ties = None, 0.0, 0
     for i in range(lo, hi):
         scene = ranked[i]
-        score = _score(src_dur, src_tokens, src_names, scene, tokens[scene["slug"]], names[scene["slug"]])
+        score = _score(src_dur, src_tokens, src_names, hint, scene,
+                       tokens[scene["slug"]], names[scene["slug"]])
         if score <= 0:
             continue
         if score > best_score + 0.001:
@@ -78,13 +89,13 @@ def _best_match(src, ranked, durs, tokens, names):
     return best
 
 
-def _score(src_dur, src_tokens, src_names, scene, scene_tokens, names):
+def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names):
     sim = _similarity(src_tokens, scene_tokens)
     scene_dur = scene.get("dur") or 0
     diff = abs(src_dur - scene_dur) if scene_dur else 999
     exact = diff <= DUR_TOLERANCE_S
     near = diff <= DUR_NEAR_S
-    actor = _actor_hit(src_names, names)
+    actor = _actor_hit(src_names, names, hint)
     if exact and actor:
         return 4.0 + sim
     if exact and sim >= TITLE_AND_DUR_OK:
@@ -96,8 +107,14 @@ def _score(src_dur, src_tokens, src_names, scene, scene_tokens, names):
     return 0.0
 
 
-def _actor_hit(src_names, names):
-    """A full performer name (two tokens up) printed in the host's title."""
+def _actor_hit(src_names, names, hint=()):
+    """A performer in the cast: either the host's search word is that performer
+    (per-performer sweeps) or the full two-token name is printed in the title."""
+    if hint:
+        hint = list(hint)
+        for name in names:
+            if util.name_tokens(name) == hint:
+                return True
     if not src_names:
         return False
     for name in names:

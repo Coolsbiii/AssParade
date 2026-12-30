@@ -73,6 +73,8 @@ def main():
         "raw_sources": len(sources),
         "matched_scenes": len(matched),
         "published_scenes": len(scenes),
+        "published_unique_ids": len({s["id"] for s in scenes}),
+        "published_unique_titles": len({s["title"].lower() for s in scenes}),
         "published_by_host": by_host,
         "catalog_total": len(catalog_rows),
         "sample": [

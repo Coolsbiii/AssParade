@@ -61,6 +61,13 @@ def crawl(base, href_re, max_pages=MAX_PAGES):
     return list(seen.items())
 
 
+def one_page(base, href_re):
+    """One listing page's [(url, duration_s)] — for per-performer searches (no pager)."""
+    seen = {}
+    _collect(net.fetch(base), href_re, seen)
+    return list(seen.items())
+
+
 def _collect(html, href_re, seen):
     fresh = 0
     for url, window in cards(html, href_re):

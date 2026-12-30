@@ -67,6 +67,7 @@ def _name_entries(names, out, seen):
                 "page": video.get("url") or f"{SITE}/video-{vid}/",
                 "embed": video.get("embed") or f"{SITE}/embed/{vid}/",
                 "direct": True,
+                "query": name,
             })
 
 
