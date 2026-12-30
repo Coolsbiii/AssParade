@@ -1,14 +1,14 @@
 """Join AssParade's own catalogue with the free-host sources.
 
-A source only counts when the free copy itself is full length (30:00 or longer) and
-either its printed runtime matches the studio's own runtime (the API's
-videos.mediabook.length, seconds) or the title tokens agree outright. Performer
-names decide tube uploads titled only "AssParade - <name>". Every candidate is
-within DUR_NEAR_S of the studio runtime, so the scan is a bisect over runtimes
-plus a handful of scenes — 30k host entries cost seconds, not minutes.
-The site's list is the catalogue scenes with at least one such source and a
-runtime of 30 minutes or longer — Olivia's floor: every scene on the site is
-full length.
+A source counts when the free copy is a complete scene (never a clip) and either its
+printed runtime matches the studio's own runtime (the API's videos.mediabook.length,
+seconds) or — for the scenes the API ships with no usable runtime (length 1) — the cast
+name and title agree. Every candidate is within DUR_NEAR_S of the studio runtime, so the
+scan is a bisect over runtimes plus a handful of scenes — 30k host entries cost seconds,
+not minutes.
+The site publishes every official scene whose studio runtime is 20:00 or longer (its
+whole length is the studio's own runtime) plus the scenes with no studio runtime whose
+matched copy runs 30:00 or longer — nothing on the site is a clip.
 """
 import bisect
 import re
@@ -16,6 +16,8 @@ import re
 import util
 
 FULL_LENGTH_S = 30 * 60
+MIN_SCENE_S = 20 * 60      # shortest official scene published: its studio runtime is its full length
+UNKNOWN_DUR_S = 60         # studio runtime below this is missing metadata (the API returns length 1)
 DUR_TOLERANCE_S = 3        # same file, same seconds
 DUR_NEAR_S = 10            # re-encode drift tolerated with a performer name + title overlap
 TITLE_ONLY_OK = 0.7        # title alone is close enough when the runtime drifted
@@ -37,16 +39,31 @@ HOST_RANK = {
 }
 
 
+def publishable(dur):
+    """A catalogue row worth searching for: known studio runtime >= 20:00, or no runtime at all."""
+    dur = dur or 0
+    return dur < UNKNOWN_DUR_S or dur >= MIN_SCENE_S
+
+
+def _is_unknown(scene):
+    return (scene.get("dur") or 0) < UNKNOWN_DUR_S
+
+
 def build(catalog, sources):
     """[scene] ready for the site: catalogue fields + the sources that matched."""
-    ranked = sorted(catalog, key=lambda s: s.get("dur") or 0)
-    durs = [s.get("dur") or 0 for s in ranked]
-    tokens = {scene["slug"]: set(util.title_tokens(scene["title"])) for scene in ranked}
+    indexed = sorted((s for s in catalog if not _is_unknown(s)), key=lambda s: s.get("dur") or 0)
+    durs = [s.get("dur") or 0 for s in indexed]
+    unknown = [s for s in catalog if _is_unknown(s)]
+    tokens = {scene["slug"]: set(util.title_tokens(scene["title"])) for scene in catalog}
     names = {scene["slug"]: [a.get("name", "") for a in (scene.get("actors") or [])]
-             for scene in ranked}
+             for scene in catalog}
+    by_slug = {scene["slug"]: scene for scene in catalog}
+    unknown_names = _name_index(unknown)
     attached = {}
     for src in sources:
-        scene = _best_match(src, ranked, durs, tokens, names)
+        scene = _best_match(src, indexed, durs, tokens, names)
+        if not scene and unknown:
+            scene = _best_unknown(src, unknown_names, tokens, names, by_slug)
         if scene:
             attached.setdefault(scene["slug"], []).append(src)
     scenes = []
@@ -54,9 +71,14 @@ def build(catalog, sources):
         matched = _dedupe(attached.get(scene["slug"], []))
         if not matched:
             continue
-        runtime = scene.get("dur") or max((s.get("dur") or 0 for s in matched), default=0)
-        if runtime < FULL_LENGTH_S:
-            continue
+        if _is_unknown(scene):
+            runtime = max((s.get("dur") or 0 for s in matched), default=0)
+            if runtime < FULL_LENGTH_S:
+                continue
+        else:
+            runtime = scene.get("dur") or 0
+            if runtime < MIN_SCENE_S:
+                continue
         scenes.append(_scene(scene, runtime, matched))
     scenes.sort(key=lambda item: (item.get("date", ""), item.get("id") or 0), reverse=True)
     return scenes
@@ -66,8 +88,8 @@ def _best_match(src, ranked, durs, tokens, names):
     if not isinstance(src, dict) or not src.get("host"):
         return None
     src_dur = src.get("dur") or 0
-    if src_dur < FULL_LENGTH_S:
-        return None            # the host copy itself must be full length
+    if src_dur < MIN_SCENE_S:
+        return None            # the host copy itself must be a full scene
     if COMPILATION_RE.search(src.get("title") or ""):
         return None            # compilations never sit on the site
     src_tokens = set(util.title_tokens(src.get("title", "")))
@@ -82,6 +104,58 @@ def _best_match(src, ranked, durs, tokens, names):
         score = _score(src_dur, src_tokens, src_names, hint, scene,
                        tokens[scene["slug"]], names[scene["slug"]], models)
         if score <= 0:
+            continue
+        if score > best_score + 0.001:
+            best, best_score, ties = scene, score, 1
+        elif score >= best_score - 0.001:
+            ties += 1
+    if not best or ties != 1:
+        return None
+    return best
+
+
+def _name_index(scenes):
+    """Two-token performer name -> the no-runtime scenes that credit her (for lookup by title)."""
+    index = {}
+    for scene in scenes:
+        for actor in scene.get("actors") or []:
+            toks = tuple(util.name_tokens(actor.get("name") or ""))
+            if len(toks) < 2:
+                continue
+            index.setdefault(toks, set()).add(scene["slug"])
+    return index
+
+
+def _best_unknown(src, name_index, tokens, names, by_slug):
+    """Scenes the studio API gave no runtime: matched by cast name + title, copy must be 30:00+."""
+    if not isinstance(src, dict) or not src.get("host"):
+        return None
+    src_dur = src.get("dur") or 0
+    if src_dur < FULL_LENGTH_S:
+        return None
+    if COMPILATION_RE.search(src.get("title") or ""):
+        return None
+    src_tokens = set(util.title_tokens(src.get("title", "")))
+    src_names = util.name_tokens(src.get("title", ""))
+    hint = util.name_tokens(src.get("query", ""))
+    models = src.get("models") or []
+    cands = set()
+    for i in range(len(src_names) - 1):
+        cands.update(name_index.get((src_names[i], src_names[i + 1]), ()))
+    if hint:
+        cands.update(name_index.get(tuple(hint), ()))
+    for model in models:
+        cands.update(name_index.get(tuple(util.name_tokens(model)), ()))
+    best, best_score, ties = None, 0.0, 0
+    for slug in cands:
+        scene = by_slug[slug]
+        sim = _similarity(src_tokens, tokens[slug])
+        actor = _actor_hit(src_names, names[slug], hint, models)
+        if actor and sim >= TITLE_AND_DUR_OK:
+            score = 2.5 + sim
+        elif sim >= TITLE_ONLY_OK:
+            score = 2.0 + sim
+        else:
             continue
         if score > best_score + 0.001:
             best, best_score, ties = scene, score, 1

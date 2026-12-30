@@ -58,13 +58,13 @@ def _fetch(task):
         query, target = key
         cards = xvideos.search_cards(query, pages=1)
         picks = [c for c in cards
-                 if c["dur"] and target and abs(c["dur"] - target) <= XV_SLACK_S][:2]
+                 if target < 60 or (c["dur"] and abs(c["dur"] - target) <= XV_SLACK_S)][:2]
         return xvideos.watch_entries(picks)
     if host == "xn":
         query, target = key
         cards = xnxx.search_cards(query, pages=1)
         picks = [c for c in cards
-                 if c["dur"] and target and abs(c["dur"] - target) <= XV_SLACK_S][:2]
+                 if target < 60 or (c["dur"] and abs(c["dur"] - target) <= XV_SLACK_S)][:2]
         return xnxx.watch_entries(picks)
     if host == "ep":
         query = urllib.parse.quote_plus(key)

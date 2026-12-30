@@ -20,8 +20,8 @@ PAGE_SUFFIX = "&p={page}"
 CHANNEL_FEEDS = ((SITE + "/channels/ass_parade/videos/best/{page}", 30),)
 KEYWORDS = ("assparade", "ass parade")
 KEYWORD_PAGES = 5
-MIN_CARD_S = 28 * 60        # the card rounds to the minute; the watch page decides the rest
-FULL_LENGTH_S = 30 * 60
+MIN_CARD_S = 18 * 60        # the card rounds to the minute; the watch page decides the rest
+FULL_LENGTH_S = 19 * 60     # match.py picks the scene's studio runtime; short official scenes start at 20:00
 WORKERS = 6
 MAX_WATCH = 400
 

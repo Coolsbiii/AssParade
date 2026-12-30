@@ -13,7 +13,7 @@ SITE = "https://www.tnaflix.com"
 SEARCH = SITE + "/search?what={q}&page={page}"
 KEYWORDS = ("assparade", "ass parade")
 MAX_PAGES = 40
-FULL_LENGTH_S = 30 * 60
+FULL_LENGTH_S = 19 * 60     # match.py picks the scene's studio runtime; short official scenes start at 20:00
 CARD_SPLIT = '<div data-vid="'
 WANTS_NAMES = True
 NAME_WORKERS = 6

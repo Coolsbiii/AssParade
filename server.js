@@ -19,9 +19,9 @@ const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const ASSETS_DIR = path.join(ROOT, 'assets');
 const DATA_FILE = path.join(ROOT, 'data', 'scenes.json');
-// Only scenes at or above this length are published: Olivia's rule is
-// full-length only, 30:00 minimum.
-const MIN_SECONDS = 1800;
+// Every official scene is published at its whole studio length; the shortest official
+// scene runs 20:00, and a copy without a studio runtime must be 30:00+ to count.
+const MIN_SECONDS = 1200;
 const MAX_UPSTREAM_BYTES = 256 * 1024; // watch pages are ~100-200 KB; cap protects memory
 const FETCH_TIMEOUT_MS = 8000;
 const RESOLVE_TTL_MS = 5 * 60 * 1000;

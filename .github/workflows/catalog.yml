@@ -68,7 +68,7 @@ jobs:
           d = json.load(open('scenes.json'))
           print('count', d['count'], 'total', d['total'], 'models', len(d['models']), 'tags', len(d['tags']))
           assert d['total'] >= 50, 'catalogue too small to ship'
-          assert all(s['dur'] >= 1800 for s in d['scenes']), 'a scene under 30:00 slipped in'
+          assert all(s['dur'] >= 1200 for s in d['scenes']), 'a scene under 20:00 slipped in'
           PY
           curl -fsS -o /dev/null -w "index %{http_code}\n" http://127.0.0.1:8080/
           kill %1 2>/dev/null || true

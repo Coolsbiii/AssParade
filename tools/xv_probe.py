@@ -28,6 +28,13 @@ PAGES = (
     "https://www.xvideos.com/?k=assparade&durf=20min_more&sort=length",
     "https://www.tnaflix.com/search?what=assparade&page=1",
 )
+LEADS = (
+    ("ps_plain", "https://www.pussyspace.com/classic-ass-parade/"),
+    ("ps_jina", "https://r.jina.ai/https://www.pussyspace.com/classic-ass-parade/"),
+    ("xh_search", "https://xhamster.com/search/assparade"),
+    ("ph_search", "https://www.pornhub.com/video/search?search=assparade"),
+    ("hq_jina", "https://r.jina.ai/https://m.hqporner.com/?q=assparade"),
+)
 TNA_WATCH = ("https://www.tnaflix.com/amateur-porn/"
              "Katja-kassin-jada-fire-massive-anal-pounding-watch-online.mp4/video11683453")
 
@@ -40,7 +47,9 @@ def main():
     rows = cat["scenes"]
     have = {s["slug"] for s in scenes["scenes"]}
     missing = [r for r in rows if r.get("slug") not in have and (r.get("dur") or 0) >= 1800]
-    print("MISSING", len(missing), "of", len(rows))
+    tiny = [r for r in rows if r.get("slug") not in have and (r.get("dur") or 0) < 60]
+    mid = [r for r in rows if r.get("slug") not in have and 60 <= (r.get("dur") or 0) < 1800]
+    print("MISSING", len(missing), "of", len(rows), "tiny", len(tiny), "mid", len(mid))
     by_year = {}
     for row in missing:
         year = (row.get("date") or "?")[:4]
@@ -51,21 +60,55 @@ def main():
     _watch(WATCH)
     _tnaflix()
     _title_search(missing)
+    for name, url in LEADS:
+        _lead(name, url)
+    _official(rows)
 
 
-def get(url, extra=None):
+def get(url, extra=None, timeout=TIMEOUT_S):
     headers = dict(HEADERS)
     if extra:
         headers.update(extra)
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
             raw = res.read(3_000_000)
             return {"status": res.status, "len": len(raw),
                     "type": res.headers.get("content-type", ""),
                     "body": raw.decode("utf-8", "replace")}
     except Exception as err:  # noqa: BLE001 - every failure is just a line in the log
         return {"status": 0, "len": 0, "type": "", "body": "", "error": str(err)[:200]}
+
+
+def _lead(name, url):
+    res = get(url, timeout=30)
+    body = res.get("body") or ""
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body))
+    print("LEAD", json.dumps({
+        "name": name, "status": res.get("status"), "len": len(body),
+        "type": res.get("type"), "error": res.get("error"),
+        "title": _grab(r"<title>([^<]+)", body)[:70],
+        "video_links": len(re.findall(r"/video", body)),
+        "mp4": len(re.findall(r"\.mp4", body)),
+        "m3u8": len(re.findall(r"\.m3u8", body)),
+        "cf": ("Just a moment" in body or "challenge-platform" in body
+               or "turnstile" in body.lower()),
+        "text": text[:260],
+    }))
+
+
+def _official(rows):
+    tiny = [r for r in rows if (r.get("dur") or 0) < 60][:2]
+    for row in tiny:
+        url = f"https://www.assparade.com/video/{row['id']}/"
+        res = get(url)
+        body = res.get("body") or ""
+        print("OFFICIAL", json.dumps({
+            "id": row["id"], "status": res.get("status"), "len": len(body),
+            "error": res.get("error"),
+            "dur_meta": re.findall(r'"(?:duration|length)"\s*:\s*"?([0-9PTMSH.:]+)', body)[:8],
+            "title": _grab(r"<title>([^<]+)", body)[:60],
+        }))
 
 
 def _inspect(url):

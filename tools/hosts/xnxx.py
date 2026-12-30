@@ -14,8 +14,8 @@ SITE = "https://www.xnxx.com"
 SEARCH = SITE + "/search/{q}"
 KEYWORDS = ("assparade", "ass parade")
 MAX_PAGES = 45
-MIN_CARD_S = 28 * 60        # the card rounds to the minute; the watch page decides the rest
-FULL_LENGTH_S = 30 * 60
+MIN_CARD_S = 18 * 60        # the card rounds to the minute; the watch page decides the rest
+FULL_LENGTH_S = 19 * 60     # match.py picks the scene's studio runtime; short official scenes start at 20:00
 WORKERS = 6
 MAX_WATCH = 400
 

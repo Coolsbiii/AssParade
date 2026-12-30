@@ -55,7 +55,7 @@ def main():
     # second pass: search the catalogue's own titles for the scenes still without a source
     have = {scene["slug"] for scene in matched}
     missing = [row for row in catalog_rows
-               if row.get("slug") not in have and (row.get("dur") or 0) >= match.FULL_LENGTH_S]
+               if row.get("slug") not in have and match.publishable(row.get("dur") or 0)]
     extra = title_sweep.sweep(missing)
     sweep_hosts = {}
     for src in extra:
