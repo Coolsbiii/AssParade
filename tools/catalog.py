@@ -35,16 +35,20 @@ DESC_CAP = 1600
 
 def scrape():
     """(scenes, notes) — plain API, then a headless-browser API pass, then the last good
-    data/catalog.json, then the sitemaps."""
-    try:
-        return _api()
-    except Exception as err:  # noqa: BLE001 - the API refusing falls through the chain
-        api_err = str(err)
-    try:
-        return _api_browser()
-    except Exception as err:  # noqa: BLE001 - no playwright / blocked browser is one note
-        api_err = f"{api_err}; browser: {err}"
+    data/catalog.json, then the sitemaps. A degraded API answer (far fewer scenes than the
+    cached catalogue, or every runtime lost to 0) is refused so it cannot overwrite the
+    cache the matching depends on."""
     cached = _cached()
+    api_err = ""
+    for name, call in (("api", _api), ("browser-api", _api_browser)):
+        try:
+            scenes, notes = call()
+            problem = _partial(scenes, cached)
+            if problem:
+                raise RuntimeError(problem)
+            return scenes, notes
+        except Exception as err:  # noqa: BLE001 - any refusal falls through the chain
+            api_err = f"{api_err}; {name}: {err}" if api_err else f"{name}: {err}"
     if cached:
         return cached, {"source": "cache", "scenes": len(cached), "api_error": api_err}
     try:
@@ -52,6 +56,19 @@ def scrape():
     except Exception as err:  # noqa: BLE001
         return [], {"error": f"api: {api_err}; sitemap: {err}"}
     return scenes, {"source": "sitemap", "scenes": len(scenes), "api_error": api_err}
+
+
+def _partial(scenes, cached):
+    """Why a fresh API catalogue looks degraded against the cached one ('' when it is fine)."""
+    if not cached:
+        return ""
+    if len(scenes) < 0.9 * len(cached):
+        return f"api returned {len(scenes)} scenes of cached {len(cached)}"
+    fresh_timed = sum(1 for s in scenes if (s.get("dur") or 0) >= 60)
+    cache_timed = sum(1 for s in cached if (s.get("dur") or 0) >= 60)
+    if cache_timed > 0.5 * len(cached) and fresh_timed < 0.1 * len(scenes):
+        return "api lost every runtime (dur 0 on all rows)"
+    return ""
 
 
 def _cached():

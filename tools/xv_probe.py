@@ -63,6 +63,30 @@ def main():
     for name, url in LEADS:
         _lead(name, url)
     _official(rows)
+    _catalog_api()
+
+
+def _catalog_api():
+    """One raw API page: is the tour API still returning the whole catalogue with runtimes?"""
+    try:
+        import catalog
+        jwt = catalog._boot_jwt()
+        url = (catalog.API + "?adaptiveStreamingOnly=false&orderBy=-dateReleased&type=scene"
+               "&limit=48&offset=0")
+        res = get(url, extra={"Instance": jwt, "Accept": "application/json"})
+        body = res.get("body") or ""
+        payload = json.loads(body)
+        rows = payload.get("result") or []
+        row = rows[0] if rows else {}
+        mb = ((row.get("videos") or {}).get("mediabook") or {})
+        print("API", json.dumps({
+            "status": res.get("status"), "meta": payload.get("meta"), "rows": len(rows),
+            "first": {"id": row.get("id"), "date": row.get("dateReleased"),
+                      "title": (row.get("title") or "")[:50],
+                      "mb_length": mb.get("length"), "mb_keys": list(mb.keys())[:8]},
+        }))
+    except Exception as err:  # noqa: BLE001 - the probe reports, never fails the job
+        print("API_ERR", str(err)[:200])
 
 
 def get(url, extra=None, timeout=TIMEOUT_S):

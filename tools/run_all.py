@@ -43,6 +43,7 @@ HOST_SOURCES = {
     "xvideos.com": ("xv", lambda page, embed: _grab(r"/video\.([^/?#]+)", page or embed)),
     "xnxx.com": ("xn", lambda page, embed: _grab(r"/video-([a-z0-9]+)", page or embed)),
     "tnaflix.com": ("tn", lambda page, embed: _grab(r"/video(\d+)", page or embed)),
+    "pussyspace.com": ("ps", lambda page, embed: _grab(r"/vid-(\d+)", page or embed)),
 }
 MAX_SCENES = 1500
 

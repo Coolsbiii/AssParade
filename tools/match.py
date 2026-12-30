@@ -25,6 +25,7 @@ TITLE_AND_DUR_OK = 0.25    # a few title words plus the exact runtime
 ACTOR_NEAR_OK = 0.25
 MAX_PER_HOST = 2           # duplicate uploads of one scene on one host
 MAX_SOURCES = 6
+COARSE_S = 100             # hosts that truncate runtimes to the minute (pussyspace)
 # Olivia's rule: no compilations on the site — a host upload whose title says it is one
 # never becomes a scene's source (its runtime would rarely match a studio scene anyway).
 COMPILATION_RE = re.compile(
@@ -35,7 +36,7 @@ HOST_RANK = {
     "porntrex.com": 0, "megatube.xxx": 1, "freepornvideos.xxx": 1, "fpo.xxx": 2, "txxx.com": 2,
     "eporner.com": 3, "upornia.com": 3, "xvideos.com": 3, "xnxx.com": 3, "tnaflix.com": 3,
     "faplane.com": 4, "hooporn.com": 5, "hqporner.com": 5, "allpornstream.com": 6,
-    "pornstellar.com": 6,
+    "pornstellar.com": 6, "pussyspace.com": 7,
 }
 
 
@@ -96,13 +97,14 @@ def _best_match(src, ranked, durs, tokens, names):
     src_names = util.name_tokens(src.get("title", ""))
     hint = util.name_tokens(src.get("query", ""))
     models = src.get("models") or []
-    lo = bisect.bisect_left(durs, src_dur - DUR_NEAR_S)
-    hi = bisect.bisect_right(durs, src_dur + DUR_NEAR_S)
+    window = COARSE_S if src.get("coarse") else DUR_NEAR_S
+    lo = bisect.bisect_left(durs, src_dur - window)
+    hi = bisect.bisect_right(durs, src_dur + window)
     best, best_score, ties = None, 0.0, 0
     for i in range(lo, hi):
         scene = ranked[i]
         score = _score(src_dur, src_tokens, src_names, hint, scene,
-                       tokens[scene["slug"]], names[scene["slug"]], models)
+                       tokens[scene["slug"]], names[scene["slug"]], models, window)
         if score <= 0:
             continue
         if score > best_score + 0.001:
@@ -166,12 +168,13 @@ def _best_unknown(src, name_index, tokens, names, by_slug):
     return best
 
 
-def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names, models=()):
+def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names, models=(),
+           near_s=DUR_NEAR_S):
     sim = _similarity(src_tokens, scene_tokens)
     scene_dur = scene.get("dur") or 0
     diff = abs(src_dur - scene_dur) if scene_dur else 999
     exact = diff <= DUR_TOLERANCE_S
-    near = diff <= DUR_NEAR_S
+    near = diff <= near_s
     actor = _actor_hit(src_names, names, hint, models)
     if exact and actor:
         return 4.0 + sim

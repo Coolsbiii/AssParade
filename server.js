@@ -96,6 +96,10 @@ const SOURCES = {
     name: 'TNAFlix', referer: 'https://www.tnaflix.com/', kind: 'tn',
     page: null, embed: null,
   },
+  ps: {
+    name: 'PussySpace', referer: 'https://www.pussyspace.com/', kind: 'embed',
+    page: null, embed: null, // watch page allows framing; its own JS resolves the stream
+  },
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
