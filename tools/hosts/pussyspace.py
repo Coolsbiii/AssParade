@@ -17,9 +17,11 @@ SEARCH = SITE + "/search?q={q}"
 MAX_PAGES = 120
 MIN_CARD_S = 19 * 60        # cards are minute-truncated; match.py checks the real runtime
 FULL_LENGTH_S = 19 * 60
+WANTS_NAMES = True
+NAME_WORKERS = 6
 
 
-def scrape():
+def scrape(names=()):
     out, seen = [], set()
     for page in range(1, MAX_PAGES + 1):
         url = CATEGORY if page == 1 else f"{CATEGORY}page={page}"
@@ -38,7 +40,23 @@ def scrape():
                 out.append(entry(card))
         if not fresh:
             break
+    _name_sweep(out, seen, names)
     return out
+
+
+def _name_sweep(out, seen, names):
+    """One relevance page per performer: old scenes filed under another category still list her."""
+    def query(name):
+        return search_cards(name, pages=1)
+
+    for name, cards in zip(names, util.pool_map_safe(query, names, workers=NAME_WORKERS)):
+        if not isinstance(cards, list):
+            continue
+        for card in cards:
+            if card["vid"] in seen or card["dur"] < MIN_CARD_S:
+                continue
+            seen.add(card["vid"])
+            out.append(entry(card, name))
 
 
 def search_cards(query, pages=1):
@@ -66,7 +84,7 @@ def search_cards(query, pages=1):
     return out
 
 
-def entry(card):
+def entry(card, query=""):
     page = card["url"]
     return {
         "host": "pussyspace.com",
@@ -75,7 +93,7 @@ def entry(card):
         "page": page,
         "embed": page,
         "direct": True,
-        "query": "",
+        "query": query,
         "coarse": True,
     }
 

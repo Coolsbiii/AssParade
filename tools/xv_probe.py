@@ -32,7 +32,9 @@ LEADS = (
     ("ps_plain", "https://www.pussyspace.com/classic-ass-parade/"),
     ("ps_jina", "https://r.jina.ai/https://www.pussyspace.com/classic-ass-parade/"),
     ("xh_search", "https://xhamster.com/search/assparade"),
+    ("xh_watch", "https://xhamster.com/videos/sarah-james-loves-dick-in-her-ass-xhPnioY"),
     ("ph_search", "https://www.pornhub.com/video/search?search=assparade"),
+    ("ph_watch", "https://www.pornhub.com/view_video.php?viewkey=646cd42e6418c"),
     ("hq_jina", "https://r.jina.ai/https://m.hqporner.com/?q=assparade"),
 )
 TNA_WATCH = ("https://www.tnaflix.com/amateur-porn/"
@@ -115,6 +117,8 @@ def _lead(name, url):
         "video_links": len(re.findall(r"/video", body)),
         "mp4": len(re.findall(r"\.mp4", body)),
         "m3u8": len(re.findall(r"\.m3u8", body)),
+        "vkeys": body.count('data-video-vkey="'),
+        "durations": len(re.findall(r'"videoDuration":\d+', body)),
         "cf": ("Just a moment" in body or "challenge-platform" in body
                or "turnstile" in body.lower()),
         "text": text[:260],

@@ -17,6 +17,7 @@ FULL_LENGTH_S = 19 * 60     # match.py picks the scene's studio runtime; short o
 CARD_SPLIT = '<div data-vid="'
 WANTS_NAMES = True
 NAME_WORKERS = 6
+NAME_PAGES = 2
 
 
 def scrape(names=()):
@@ -42,13 +43,20 @@ def scrape(names=()):
 
 
 def _name_sweep(out, seen, names):
-    """One relevance page per performer; the search word rides along as the actor hint."""
+    """Relevance pages per performer; the search word rides along as the actor hint."""
     def query(name):
-        try:
-            page_html = net.fetch(SEARCH.format(q=urllib.parse.quote_plus(name), page=1))
-        except Exception:  # noqa: BLE001 - a dead search page just skips the name
-            return []
-        return _cards(page_html)
+        items = []
+        q = urllib.parse.quote_plus(name)
+        for page in range(1, NAME_PAGES + 1):
+            try:
+                page_html = net.fetch(SEARCH.format(q=q, page=page))
+            except Exception:  # noqa: BLE001 - a dead search page just ends her walk
+                break
+            cards = _cards(page_html)
+            if not cards:
+                break
+            items.extend(cards)
+        return items
 
     for name, cards in zip(names, util.pool_map_safe(query, names, workers=NAME_WORKERS)):
         if not isinstance(cards, list):

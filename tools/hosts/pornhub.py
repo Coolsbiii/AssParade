@@ -10,10 +10,10 @@ import net
 import util
 
 SITE = "https://www.pornhub.com"
-SEARCH = SITE + "/video/search?search={q}&page={page}"
+SEARCH = SITE + "/video/search?search={q}&o=lg&page={page}"   # longest first: relevance buries full scenes under clips
 WATCH = SITE + "/view_video.php?viewkey={key}"
 KEYWORDS = ("assparade", "ass parade")
-MAX_PAGES = 12
+MAX_PAGES = 8
 MIN_CARD_S = 19 * 60        # match.py picks the scene's studio runtime
 FULL_LENGTH_S = 19 * 60
 
