@@ -77,6 +77,7 @@ def main():
         if len(scenes) >= MAX_SCENES:
             break
     scenes, dropped_titles = _drop_duplicate_titles(scenes)
+    relaxed = match.relaxed_report(catalog_rows, sources, {s["slug"] for s in scenes})
     payload = {
         "generated": generated,
         "catalog_total": len(catalog_rows),
@@ -111,6 +112,7 @@ def main():
         "published_unique_ids": len({s["id"] for s in scenes}),
         "published_unique_titles": len({s["title"].lower() for s in scenes}),
         "dropped_duplicate_titles": dropped_titles[:20],
+        "relaxed": relaxed,
         "published_by_host": by_host,
         "by_year": {k: by_year[k] for k in sorted(by_year)},
         "catalog_total": len(catalog_rows),

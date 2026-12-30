@@ -12,7 +12,7 @@ import util
 SITE = "https://www.tnaflix.com"
 SEARCH = SITE + "/search?what={q}&page={page}"
 KEYWORDS = ("assparade", "ass parade")
-MAX_PAGES = 40
+MAX_PAGES = 60
 FULL_LENGTH_S = 19 * 60     # match.py picks the scene's studio runtime; short official scenes start at 20:00
 CARD_SPLIT = '<div data-vid="'
 WANTS_NAMES = True
@@ -39,6 +39,30 @@ def scrape(names=()):
             if not fresh:
                 break
     _name_sweep(out, seen, names)
+    return out
+
+
+def search_cards(query, pages=1):
+    """Cards of a tnaflix search: [{vid, href, title, dur}] (dur is exact to the second)."""
+    out, seen = [], set()
+    q = urllib.parse.quote_plus(query or "")
+    if not q:
+        return out
+    for page in range(1, pages + 1):
+        try:
+            page_html = net.fetch(SEARCH.format(q=q, page=page))
+        except Exception:  # noqa: BLE001 - no results page just ends the walk
+            break
+        cards = _cards(page_html)
+        fresh = 0
+        for card in cards:
+            if card["vid"] in seen:
+                continue
+            seen.add(card["vid"])
+            out.append(card)
+            fresh += 1
+        if not fresh:
+            break
     return out
 
 

@@ -270,3 +270,81 @@ def _source(src):
         "page": src.get("page", ""),
         "dur": src.get("dur", 0),
     }
+
+
+RELAX_WINDOW_S = 120       # diagnostic: how far a near-miss runtime may drift
+RELAX_SIM_OK = 0.2
+
+
+def relaxed_report(catalog, sources, published_slugs):
+    """Diagnostic only: unmatched scenes that a source nearly matches — runtime within
+    RELAX_WINDOW_S (beyond DUR_NEAR_S), a cast name printed in the title (prefix-tolerant,
+    so 'Rachel Star' finds 'Rachel Starr') and some title-word overlap. Nothing published
+    from this; it says whether a wider window would pay."""
+    rest = sorted((s for s in catalog if s.get("slug") not in published_slugs),
+                  key=lambda s: s.get("dur") or 0)
+    durs = [s.get("dur") or 0 for s in rest]
+    tokens = {s["slug"]: set(util.title_tokens(s["title"])) for s in rest}
+    names = {s["slug"]: [a.get("name", "") for a in (s.get("actors") or [])] for s in rest}
+    hits = {}
+    for src in sources:
+        if not isinstance(src, dict) or not src.get("host"):
+            continue
+        dur = src.get("dur") or 0
+        if dur < MIN_SCENE_S or COMPILATION_RE.search(src.get("title") or ""):
+            continue
+        title = src.get("title") or ""
+        src_tokens = set(util.title_tokens(title))
+        src_names = util.name_tokens(title)
+        hint = util.name_tokens(src.get("query", ""))
+        lo = bisect.bisect_left(durs, dur - RELAX_WINDOW_S)
+        hi = bisect.bisect_right(durs, dur + RELAX_WINDOW_S)
+        for i in range(lo, hi):
+            scene = rest[i]
+            if scene["slug"] in hits and hits[scene["slug"]]["n"] > 2:
+                continue
+            if not _actor_hit_fuzzy(src_names, names[scene["slug"]], hint):
+                continue
+            sim = _similarity(src_tokens, tokens[scene["slug"]])
+            if sim < RELAX_SIM_OK:
+                continue
+            item = hits.setdefault(scene["slug"], {
+                "title": scene["title"], "dur": scene.get("dur") or 0, "n": 0,
+            })
+            item["n"] += 1
+            if item["n"] == 1:
+                item.update({"host": src.get("host", ""), "src": title[:70],
+                             "src_dur": dur, "delta": dur - (scene.get("dur") or 0),
+                             "sim": round(sim, 2)})
+    return {"scenes": len(hits), "samples": list(hits.values())[:25]}
+
+
+def _actor_hit_fuzzy(src_names, names, hint=()):
+    if hint:
+        hint = list(hint)
+        for name in names:
+            toks = util.name_tokens(name)
+            if toks == hint or _same_tokens(toks, hint):
+                return True
+    if not src_names:
+        return False
+    for name in names:
+        toks = util.name_tokens(name)
+        if len(toks) < 2:
+            continue
+        for i in range(0, len(src_names) - len(toks) + 1):
+            if _same_tokens(toks, src_names[i:i + len(toks)]):
+                return True
+    return False
+
+
+def _same_tokens(a, b):
+    if len(a) != len(b):
+        return False
+    for x, y in zip(a, b):
+        if x == y:
+            continue
+        if len(x) >= 4 and len(y) >= 4 and (x.startswith(y) or y.startswith(x)):
+            continue
+        return False
+    return True
