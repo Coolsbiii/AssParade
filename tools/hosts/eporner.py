@@ -17,6 +17,7 @@ TAG_BASES = (SITE + "/tag/ass-parade/", SITE + "/tag/assparade/")
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?eporner\.com)?(/video-([A-Za-z0-9]+)/[^"]*)"')
 WANTS_NAMES = True
 NAME_WORKERS = 4
+NAME_PAGES = 2            # a full first page (100 longest) means more pages exist for her
 
 
 def scrape(names=()):
@@ -45,12 +46,19 @@ def _tag_entries(out, seen):
 def _name_entries(names, out, seen):
     """Performer searches: one API call each, pooled and bounded; failures are silent."""
     def query(name):
-        url = f"{API}?query={name.replace(' ', '+')}&per_page={API_PER_PAGE}&page=1&order=longest&format=json"
-        try:
-            payload = json.loads(net.fetch(url))
-        except Exception:  # noqa: BLE001 - one bad query is not a dead host
-            return []
-        return payload.get("videos") or []
+        items = []
+        for page in range(1, NAME_PAGES + 1):
+            url = (f"{API}?query={name.replace(' ', '+')}&per_page={API_PER_PAGE}"
+                   f"&page={page}&order=longest&format=json")
+            try:
+                payload = json.loads(net.fetch(url))
+            except Exception:  # noqa: BLE001 - one bad query is not a dead host
+                break
+            videos = payload.get("videos") or []
+            items.extend(videos)
+            if len(videos) < API_PER_PAGE:
+                break
+        return items
 
     for name, videos in zip(names, util.pool_map_safe(query, names, workers=NAME_WORKERS)):
         if not isinstance(videos, list):

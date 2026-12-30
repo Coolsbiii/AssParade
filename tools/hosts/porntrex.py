@@ -17,6 +17,7 @@ BASES = (
 VIDEO_RE = re.compile(r'href="(?:https?://(?:www\.)?porntrex\.com)?(/video/(\d+)/[^"]+)"')
 WANTS_NAMES = True
 NAME_WORKERS = 4
+NAME_PAGES = 4           # path pages /search/<slug>/N/ each return a fresh set (74-83 new cards)
 
 
 def scrape(names=()):
@@ -29,15 +30,22 @@ def scrape(names=()):
 
 
 def _name_sweep(out, seen, names):
-    """One search page per performer; the search word rides along as the query hint."""
+    """Search pages per performer (deepest NAME_PAGES); the search word rides along as the hint."""
     def query(name):
         slug = util.slugify(name)
         if not slug:
             return []
-        try:
-            return listing.one_page(f"{SITE}/search/{slug}/", VIDEO_RE)
-        except Exception:  # noqa: BLE001 - one empty search is not a dead host
-            return []
+        items, base = [], f"{SITE}/search/{slug}/"
+        for page in range(1, NAME_PAGES + 1):
+            url = base if page == 1 else f"{base}{page}/"
+            try:
+                more = listing.one_page(url, VIDEO_RE)
+            except Exception:  # noqa: BLE001 - a missing page just ends the walk
+                break
+            if not more:
+                break
+            items.extend(more)
+        return items
 
     for name, items in zip(names, util.pool_map_safe(query, names, workers=NAME_WORKERS)):
         if not isinstance(items, list):
