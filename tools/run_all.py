@@ -41,6 +41,7 @@ HOST_SOURCES = {
     "allpornstream.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
     "pornstellar.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
     "xvideos.com": ("xv", lambda page, embed: _grab(r"/video\.([^/?#]+)", page or embed)),
+    "tnaflix.com": ("tn", lambda page, embed: _grab(r"/video(\d+)", page or embed)),
 }
 MAX_SCENES = 1500
 
@@ -55,7 +56,12 @@ def main():
     missing = [row for row in catalog_rows
                if row.get("slug") not in have and (row.get("dur") or 0) >= match.FULL_LENGTH_S]
     extra = title_sweep.sweep(missing)
-    host_notes["title_sweep"] = {"scenes": len(missing), "items": len(extra)}
+    sweep_hosts = {}
+    for src in extra:
+        host = src.get("host", "")
+        if host:
+            sweep_hosts[host] = sweep_hosts.get(host, 0) + 1
+    host_notes["title_sweep"] = {"scenes": len(missing), "items": len(extra), "by_host": sweep_hosts}
     if extra:
         sources = sources + extra
         matched = match.build(catalog_rows, sources)

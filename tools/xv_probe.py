@@ -26,11 +26,10 @@ WATCH = ("https://www.xvideos.com/video.kidcvibecb6/"
          "bangbros_-_klassische_arschparade_mit_sara_jay_and_jessi_summers_vollvideo_")
 PAGES = (
     "https://www.xvideos.com/?k=assparade&durf=20min_more&sort=length",
-    "https://www.xvideos.com/?k=assparade",
-    "https://www.xvideos.com/ass_parade",
-    "https://www.pornone.com/search/?q=assparade",
-    "https://xzeroprice.com/channel/assparade",
+    "https://www.tnaflix.com/search?what=assparade&page=1",
 )
+TNA_WATCH = ("https://www.tnaflix.com/amateur-porn/"
+             "Katja-kassin-jada-fire-massive-anal-pounding-watch-online.mp4/video11683453")
 
 
 def main():
@@ -50,6 +49,7 @@ def main():
     for url in PAGES:
         _inspect(url)
     _watch(WATCH)
+    _tnaflix()
     _title_search(missing)
 
 
@@ -106,6 +106,25 @@ def _watch(url):
                   res2.headers.get("content-range"), len(res2.read(1024)))
     except Exception as err:  # noqa: BLE001
         print("MP4_ERR", str(err)[:200])
+
+
+def _tnaflix():
+    page = get(TNA_WATCH)
+    html = page.get("body") or ""
+    srcs = re.findall(r'<source[^>]+src="([^"]+\.mp4[^"]*)"[^>]*>', html)
+    print("TNA_WATCH", json.dumps({
+        "status": page.get("status"), "len": len(html), "error": page.get("error"),
+        "sources": len(srcs), "first": (srcs[0][:100] if srcs else ""),
+    }))
+    if not srcs:
+        return
+    req = urllib.request.Request(srcs[0], headers={**HEADERS, "Range": "bytes=0-1023"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res2:
+            print("TNA_MP4", res2.status, res2.headers.get("content-type"),
+                  res2.headers.get("content-range"), len(res2.read(1024)))
+    except Exception as err:  # noqa: BLE001
+        print("TNA_MP4_ERR", str(err)[:200])
 
 
 def _title_search(missing):

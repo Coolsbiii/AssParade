@@ -88,6 +88,10 @@ const SOURCES = {
     name: 'xVideos', referer: 'https://www.xvideos.com/', kind: 'xv',
     page: null, embed: null, // resolved at play time to the watch page's signed mp4
   },
+  tn: {
+    name: 'TNAFlix', referer: 'https://www.tnaflix.com/', kind: 'tn',
+    page: null, embed: null,
+  },
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -276,6 +280,22 @@ function extractEpornerDload(html) {
   return found.size ? [...found.values()][0] : null;
 }
 
+// TNAFlix watch pages carry signed mp4 <source> tags; size is the quality height.
+function extractTnaflix(html) {
+  const re = /<source[^>]+src=['"]([^'"]+\.mp4[^'"]*)['"][^>]*>/gi;
+  let best = null;
+  let bestSize = -1;
+  let m;
+  while ((m = re.exec(html))) {
+    const size = Number((m[0].match(/size=['"](\d+)['"]/) || [])[1] || 0);
+    if (size > bestSize) {
+      best = m[1];
+      bestSize = size;
+    }
+  }
+  return best ? best.replace(/&amp;/g, '&') : null;
+}
+
 const resolveCache = new Map(); // slug -> { url, embed, src, at }
 
 async function resolveScene(scene) {
@@ -327,6 +347,10 @@ async function resolveScene(scene) {
           || html.match(/setVideoUrlLow\('([^']+)'/)
           || html.match(/setVideoHLS\('([^']+)'/);
         if (m) url = m[1].replace(/\\\//g, '/');
+      } else if (cfg.kind === 'tn') {
+        // TNAFlix: signed mp4 <source> tags; size is the quality height, so take the biggest.
+        const html = await fetchText(pageUrl, cfg.referer);
+        url = extractTnaflix(html);
       }
     } catch (err) {
       console.error(`[resolve] ${scene.slug} (${s.src}): ${err.message}`);
