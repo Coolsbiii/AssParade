@@ -59,9 +59,13 @@ def _name_sweep(out, seen, names):
             return []
         items = []
         try:
+            items.extend(_items(net.fetch(f"{SITE}/search/{slug}/")))
+        except Exception:  # noqa: BLE001 - no search page for this name: try the star page
+            pass
+        try:
             items.extend(_items(net.fetch(STAR_URL.format(slug=slug))))
-        except Exception:  # noqa: BLE001 - no pornstar page for this name: try the next
-            return []
+        except Exception:  # noqa: BLE001 - no pornstar page either: nothing to add
+            return items
         for page in range(2, STAR_PAGES + 1):
             try:
                 more = _items(net.fetch(STAR_AJAX.format(slug=slug, page=page)))
