@@ -66,6 +66,11 @@ const SOURCES = {
     page: (id) => `https://www.freepornvideos.xxx/de/videos/${id}/`,
     embed: (id) => `https://www.freepornvideos.xxx/de/embed/${id}`,
   },
+  hp: {
+    name: 'HooPorn', referer: 'https://hooporn.com/', kind: 'hp',
+    page: (id) => `https://hooporn.com/watch/${id}`,
+    embed: () => null, // resolved at play time to the vid.hooporn.com iframe
+  },
   hq: {
     name: 'HQPorner', referer: 'https://hqporner.com/', kind: 'hq',
     page: null, embed: null,
@@ -293,6 +298,11 @@ async function resolveScene(scene) {
         const m = html.match(/<source[^>]+src=['"](https?:\/\/[^'"]+\.mp4[^'"]*)['"]/i)
           || html.match(/"contentUrl"\s*:\s*"([^"]+)"/i);
         if (m) url = m[1].replace(/\\\//g, '/');
+      } else if (cfg.kind === 'hp') {
+        // HooPorn: the watch page wraps the vid.hooporn.com player iframe.
+        const html = await fetchText(pageUrl, cfg.referer);
+        const m = html.match(/vid\.hooporn\.com\/video\/(\d+)/i);
+        if (m) embed = `https://vid.hooporn.com/video/${m[1]}`;
       } else if (cfg.kind === 'kvs') {
         const html = await fetchText(pageUrl, cfg.referer);
         url = extractKvsVideo(html);
