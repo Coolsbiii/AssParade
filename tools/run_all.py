@@ -27,6 +27,7 @@ DATA_DIR = os.path.join(ROOT, "data")
 # host -> (server.js SOURCES key, how to pull the host's own id out of its page URL)
 HOST_SOURCES = {
     "porntrex.com": ("pt", lambda page, embed: _grab(r"/video/(\d+)/", page)),
+    "megatube.xxx": ("mg", lambda page, embed: _grab(r"/videos/(\d+)/", page)),
     "fpo.xxx": ("fpo", lambda page, embed: _grab(r"/video/(\d+)/", page)),
     "eporner.com": ("ep", lambda page, embed: _grab(r"video-([A-Za-z0-9]+)", page or embed)),
     "faplane.com": ("fp", lambda page, embed: _grab(r"/video/(\d+)/", page)),
@@ -50,6 +51,7 @@ def main():
             scenes.append(final)
         if len(scenes) >= MAX_SCENES:
             break
+    scenes, dropped_titles = _drop_duplicate_titles(scenes)
     payload = {
         "generated": generated,
         "catalog_total": len(catalog_rows),
@@ -83,6 +85,7 @@ def main():
         "published_scenes": len(scenes),
         "published_unique_ids": len({s["id"] for s in scenes}),
         "published_unique_titles": len({s["title"].lower() for s in scenes}),
+        "dropped_duplicate_titles": dropped_titles[:20],
         "published_by_host": by_host,
         "by_year": {k: by_year[k] for k in sorted(by_year)},
         "catalog_total": len(catalog_rows),
@@ -94,6 +97,20 @@ def main():
     }
     _write("status.json", status)
     print(json.dumps(status, indent=2))
+
+
+def _drop_duplicate_titles(scenes):
+    """Same studio title twice in the catalogue (re-release): keep the first (newest)
+    only — Olivia's rule: nothing on the site shows up twice."""
+    kept, seen, dropped = [], set(), []
+    for scene in scenes:
+        key = re.sub(r"\s+", " ", (scene.get("title") or "").strip().lower())
+        if key in seen:
+            dropped.append(scene.get("title", ""))
+            continue
+        seen.add(key)
+        kept.append(scene)
+    return kept, dropped
 
 
 def _final(scene):

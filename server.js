@@ -56,6 +56,11 @@ const SOURCES = {
     page: (id) => `https://www.upornia.com/videos/${id}/`,
     embed: (id) => `https://www.upornia.com/embed/${id}/`,
   },
+  mg: {
+    name: 'MegaTube', referer: 'https://www.megatube.xxx/', kind: 'mt',
+    page: (id) => `https://www.megatube.xxx/videos/${id}/`,
+    embed: () => null,
+  },
   hq: {
     name: 'HQPorner', referer: 'https://hqporner.com/', kind: 'hq',
     page: null, embed: null,
@@ -272,6 +277,11 @@ async function resolveScene(scene) {
       } else if (cfg.kind === 'ep') {
         const html = await fetchText(pageUrl, cfg.referer);
         url = extractEpornerDload(html);
+      } else if (cfg.kind === 'mt') {
+        // MegaTube: the player div carries the HD/SD mp4 in data-hd / data-sd.
+        const html = await fetchText(pageUrl, cfg.referer);
+        const m = html.match(/data-hd="(https?:\/\/[^"]+)"/i) || html.match(/data-sd="(https?:\/\/[^"]+)"/i);
+        if (m) url = m[1];
       } else if (cfg.kind === 'kvs') {
         const html = await fetchText(pageUrl, cfg.referer);
         url = extractKvsVideo(html);

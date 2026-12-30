@@ -30,8 +30,9 @@ COMPILATION_RE = re.compile(
     r"best\s+of|best-of|collection|anthology|mega\s?mix|full\s+dvd|special\s+edition|"
     r"all\s+stars|mix\s*\d+)\b", re.I)
 HOST_RANK = {
-    "porntrex.com": 0, "fpo.xxx": 1, "eporner.com": 2, "upornia.com": 2,
-    "faplane.com": 3, "hqporner.com": 4, "allpornstream.com": 5, "pornstellar.com": 5,
+    "porntrex.com": 0, "megatube.xxx": 1, "fpo.xxx": 2, "eporner.com": 3,
+    "upornia.com": 3, "faplane.com": 4, "hqporner.com": 5,
+    "allpornstream.com": 6, "pornstellar.com": 6,
 }
 
 
