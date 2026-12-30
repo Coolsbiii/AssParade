@@ -75,11 +75,10 @@ def _cards(page_html):
         title = htmllib.unescape(_grab(r'alt="([^"]{5,200})"', chunk))
         if not title:
             continue
-        out.append({
-            "key": key,
-            "title": title,
-            "dur": util.parse_duration(_grab(r'bgEffect time">([^<]+)<', chunk)),
-        })
+        dur = util.parse_duration(_grab(r'bgEffect[^"]*"[^>]*>\s*([^<]+)<', chunk))
+        if not dur:
+            dur = util.parse_duration(chunk)  # the only M:SS token inside a card is its runtime
+        out.append({"key": key, "title": title, "dur": dur})
     return out
 
 

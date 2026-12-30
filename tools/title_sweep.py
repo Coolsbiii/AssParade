@@ -11,7 +11,7 @@ import urllib.parse
 
 import net
 import util
-from hosts import eporner, fpo, listing, megatube, pornhub, porntrex, pussyspace, xnxx, xvideos
+from hosts import eporner, fpo, listing, megatube, pornhub, porntrex, pussyspace, xhamster, xnxx, xvideos
 
 WORKERS = 8
 MAX_SCENES = 480
@@ -37,6 +37,7 @@ def sweep(scenes):
             tasks.append(("xn", (title, scene.get("dur") or 0)))
             tasks.append(("ps", (title, scene.get("dur") or 0)))
             tasks.append(("ph", (title, scene.get("dur") or 0)))
+            tasks.append(("xh", (title, scene.get("dur") or 0)))
     found = util.pool_map_safe(_fetch, tasks, workers=WORKERS)
     out = []
     for rows in found:
@@ -81,6 +82,12 @@ def _fetch(task):
         picks = [c for c in cards
                  if target < 60 or (c["dur"] and abs(c["dur"] - target) <= XV_SLACK_S)][:2]
         return [pornhub.entry(c) for c in picks]
+    if host == "xh":
+        query, target = key
+        cards = xhamster.search_cards(query, pages=1)
+        picks = [c for c in cards
+                 if target < 60 or (c["dur"] and abs(c["dur"] - target) <= XV_SLACK_S)][:2]
+        return [xhamster.entry(c) for c in picks]
     if host == "ep":
         query = urllib.parse.quote_plus(key)
         payload = json.loads(net.fetch(

@@ -45,6 +45,7 @@ HOST_SOURCES = {
     "tnaflix.com": ("tn", lambda page, embed: _grab(r"/video(\d+)", page or embed)),
     "pussyspace.com": ("ps", lambda page, embed: _grab(r"/vid-(\d+)", page or embed)),
     "pornhub.com": ("ph", lambda page, embed: _grab(r"viewkey=([a-zA-Z0-9]+)", page or embed)),
+    "xhamster.com": ("xh", lambda page, embed: _grab(r"(-xh[A-Za-z0-9]+)(?:/|$)", page or embed)),
 }
 MAX_SCENES = 1500
 

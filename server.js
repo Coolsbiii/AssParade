@@ -106,6 +106,11 @@ const SOURCES = {
     page: (id) => `https://www.pornhub.com/view_video.php?viewkey=${id}`,
     embed: () => null,
   },
+  xh: {
+    name: 'xHamster', referer: 'https://xhamster.com/', kind: 'embed',
+    page: (id) => `https://xhamster.com/videos/${id}`,
+    embed: (id) => `https://xhamster.com/embed/${id}`,
+  },
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
