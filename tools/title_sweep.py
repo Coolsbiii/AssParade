@@ -1,0 +1,74 @@
+"""Title sweep: for catalogue scenes still without a source, search each free host by the
+studio's own title (slugified). Tube uploads often carry the official title verbatim;
+match.py still demands the studio runtime before anything is published.
+
+Runs as one bounded pool: every task is (host, scene) and every worker holds one request.
+"""
+import json
+import urllib.parse
+
+import net
+import util
+from hosts import eporner, fpo, listing, megatube, porntrex
+
+WORKERS = 8
+MAX_SCENES = 480
+EP_PAGE_SIZE = 20
+
+
+def sweep(scenes):
+    """[source entry] found by title for the given (still unmatched) catalogue scenes."""
+    tasks = []
+    for scene in (scenes or [])[:MAX_SCENES]:
+        slug = util.slugify(scene.get("title") or "")
+        title = " ".join(util.title_tokens(scene.get("title") or "")[:8]) or slug
+        if not slug:
+            continue
+        tasks.append(("pt", slug))
+        tasks.append(("fpo", slug))
+        tasks.append(("mg", slug))
+        if title:
+            tasks.append(("ep", title))
+    found = util.pool_map_safe(_fetch, tasks, workers=WORKERS)
+    out = []
+    for rows in found:
+        if isinstance(rows, list):
+            out.extend(rows)
+    return out
+
+
+def _fetch(task):
+    host, key = task
+    if host == "pt":
+        items = listing.one_page(f"{porntrex.SITE}/search/{key}/", porntrex.VIDEO_RE)
+        return [porntrex.entry(_abs(porntrex.SITE, href), dur) for href, dur in items]
+    if host == "fpo":
+        items = listing.one_page(f"{fpo.SITE}/search/{key}/", fpo.VIDEO_RE)
+        return [fpo.entry(_abs(fpo.SITE, href), dur) for href, dur in items]
+    if host == "mg":
+        html = net.fetch(f"{megatube.SITE}/search/{key}/")
+        return [megatube.entry(_abs(megatube.SITE, href), dur)
+                for href, dur in megatube._items(html)]
+    if host == "ep":
+        query = urllib.parse.quote_plus(key)
+        payload = json.loads(net.fetch(
+            f"{eporner.API}?query={query}&per_page={EP_PAGE_SIZE}&page=1&format=json"))
+        out = []
+        for video in payload.get("videos") or []:
+            vid = str(video.get("id") or "")
+            if not vid:
+                continue
+            out.append({
+                "host": "eporner.com",
+                "title": video.get("title") or vid,
+                "dur": int(video.get("length_sec") or 0),
+                "page": video.get("url") or f"{eporner.SITE}/video-{vid}/",
+                "embed": video.get("embed") or f"{eporner.SITE}/embed/{vid}/",
+                "direct": True,
+            })
+        return out
+    return []
+
+
+def _abs(site, href):
+    return href if href.startswith("http") else site + href

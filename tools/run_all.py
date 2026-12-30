@@ -21,6 +21,8 @@ import catalog          # noqa: E402
 import match            # noqa: E402
 from hosts import scrape_all  # noqa: E402
 
+import title_sweep  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
 
@@ -45,6 +47,15 @@ def main():
     catalog_rows, catalog_notes = catalog.scrape()
     sources, host_notes = scrape_all(catalog_rows)
     matched = match.build(catalog_rows, sources)
+    # second pass: search the catalogue's own titles for the scenes still without a source
+    have = {scene["slug"] for scene in matched}
+    missing = [row for row in catalog_rows
+               if row.get("slug") not in have and (row.get("dur") or 0) >= match.FULL_LENGTH_S]
+    extra = title_sweep.sweep(missing)
+    host_notes["title_sweep"] = {"scenes": len(missing), "items": len(extra)}
+    if extra:
+        sources = sources + extra
+        matched = match.build(catalog_rows, sources)
     scenes = []
     for scene in matched:
         final = _final(scene)
