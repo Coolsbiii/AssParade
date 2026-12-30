@@ -1,0 +1,20 @@
+name: xv probe
+
+# One-off probe: missing-scene breakdown + reachability of xvideos, web search, extra tubes.
+on:
+  push:
+    paths: ["tools/xv_probe.py", ".github/workflows/xv_probe.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run probe
+        run: python3 tools/xv_probe.py
