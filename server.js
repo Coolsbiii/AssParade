@@ -208,6 +208,12 @@ function isVideoUrl(u) {
   return /^https?:\/\//i.test(u) || u.startsWith('//');
 }
 
+// KVS embed pages point video_alt_url* at the watch page as a redirect
+// (video_alt_url_redirect: '1'); only a real file URL can be proxied.
+function isFileUrl(u) {
+  return /\/get_file\//i.test(u) || /\.mp4(\?|$)/i.test(u) || /\.m3u8(\?|$)/i.test(u);
+}
+
 function absolutise(u) {
   return u.startsWith('//') ? `https:${u}` : u;
 }
@@ -222,7 +228,7 @@ function extractKvsVideo(html) {
   };
   for (const name of ['video_alt_url3', 'video_alt_url2', 'video_alt_url', 'video_url']) {
     const u = grab(name);
-    if (u && isVideoUrl(u)) return u;
+    if (u && isVideoUrl(u) && isFileUrl(u)) return u;
   }
   return null;
 }
@@ -348,9 +354,14 @@ async function handleStream(req, res, scene) {
     resolveCache.delete(scene.slug);
     return json(res, 502, { ok: false, slug: scene.slug, embed: entry.embed || null, page, error: `upstream ${upstream.status}` });
   }
-  // Some CDNs send two content-types joined ("video/mp4, application/octet-stream");
-  // iOS video rejects that, so keep only the first one.
   const rawType = (upstream.headers.get('content-type') || 'video/mp4').split(',')[0].trim();
+  if (/text\/html/i.test(rawType)) {
+    // A redirect target answered with a page, not bytes: drop the cached resolve
+    // and let the client fall back to the embed player.
+    upstream.body.cancel().catch(() => {});
+    resolveCache.delete(scene.slug);
+    return json(res, 502, { ok: false, slug: scene.slug, embed: entry.embed || null, page, error: 'upstream returned html' });
+  }
   const headers = {
     'Content-Type': rawType === 'application/octet-stream' ? 'video/mp4' : rawType,
     'Accept-Ranges': 'bytes',
