@@ -30,6 +30,7 @@ HOST_SOURCES = {
     "fpo.xxx": ("fpo", lambda page, embed: _grab(r"/video/(\d+)/", page)),
     "eporner.com": ("ep", lambda page, embed: _grab(r"video-([A-Za-z0-9]+)", page or embed)),
     "faplane.com": ("fp", lambda page, embed: _grab(r"/video/(\d+)/", page)),
+    "upornia.com": ("up", lambda page, embed: _grab(r"/videos/(\d+)/", page)),
     "hqporner.com": ("hq", lambda page, embed: _grab(r"/hdporn/(\d+)", page)),
     "allpornstream.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
     "pornstellar.com": ("aps", lambda page, embed: _grab(r"/post/([0-9a-f-]{8,})", page)),
@@ -66,6 +67,13 @@ def main():
     for scene in scenes:
         for src in scene["sources"]:
             by_host[src["src"]] = by_host.get(src["src"], 0) + 1
+    by_year = {}
+    for scene in catalog_rows:
+        year = (scene.get("date") or "")[:4] or "?"
+        by_year.setdefault(year, {"official": 0, "published": 0})["official"] += 1
+    for scene in scenes:
+        year = (scene.get("date") or "")[:4] or "?"
+        by_year.setdefault(year, {"official": 0, "published": 0})["published"] += 1
     status = {
         "generated": generated,
         "catalog": catalog_notes,
@@ -76,6 +84,7 @@ def main():
         "published_unique_ids": len({s["id"] for s in scenes}),
         "published_unique_titles": len({s["title"].lower() for s in scenes}),
         "published_by_host": by_host,
+        "by_year": {k: by_year[k] for k in sorted(by_year)},
         "catalog_total": len(catalog_rows),
         "sample": [
             {"id": s["id"], "title": s["title"], "dur": s["dur"],

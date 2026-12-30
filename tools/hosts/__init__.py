@@ -11,7 +11,7 @@ match the studio runtime before anything is published).
 """
 import importlib
 
-MODULES = ("porntrex", "fpo", "eporner", "faplane", "hqporner", "allpornstream", "pornstellar")
+MODULES = ("porntrex", "fpo", "eporner", "faplane", "upornia", "hqporner", "allpornstream", "pornstellar")
 MAX_NAMES = 800
 
 

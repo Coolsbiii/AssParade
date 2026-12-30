@@ -51,6 +51,11 @@ const SOURCES = {
     page: (id) => `https://faplane.com/video/${id}/`,
     embed: (id) => `https://faplane.com/embed/${id}/`,
   },
+  up: {
+    name: 'Upornia', referer: 'https://www.upornia.com/', kind: 'kvs',
+    page: (id) => `https://www.upornia.com/videos/${id}/`,
+    embed: (id) => `https://www.upornia.com/embed/${id}/`,
+  },
   hq: {
     name: 'HQPorner', referer: 'https://hqporner.com/', kind: 'hq',
     page: null, embed: null,

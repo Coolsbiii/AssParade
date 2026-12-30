@@ -52,7 +52,7 @@ def _name_entries(names, out, seen):
             return []
         return payload.get("videos") or []
 
-    for videos in util.pool_map_safe(query, names, workers=NAME_WORKERS):
+    for name, videos in zip(names, util.pool_map_safe(query, names, workers=NAME_WORKERS)):
         if not isinstance(videos, list):
             continue
         for video in videos:
