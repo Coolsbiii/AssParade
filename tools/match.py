@@ -26,6 +26,8 @@ ACTOR_NEAR_OK = 0.25
 MAX_PER_HOST = 2           # duplicate uploads of one scene on one host
 MAX_SOURCES = 6
 COARSE_S = 100             # hosts that truncate runtimes to the minute (pussyspace)
+RELAX_WINDOW_S = 120       # re-encodes drift further than DUR_NEAR_S: accepted only on cast + strong title
+RELAX_SIM_OK = 0.45
 # Olivia's rule: no compilations on the site — a host upload whose title says it is one
 # never becomes a scene's source (its runtime would rarely match a studio scene anyway).
 COMPILATION_RE = re.compile(
@@ -111,9 +113,38 @@ def _best_match(src, ranked, durs, tokens, names):
             best, best_score, ties = scene, score, 1
         elif score >= best_score - 0.001:
             ties += 1
-    if not best or ties != 1:
-        return None
-    return best
+    if best and ties == 1:
+        return best
+    # Relaxed pass: a source no scene claimed in the tight window may still be a copy
+    # whose runtime drifted (intro/outro cuts): cast in the title + strong title overlap.
+    lo = bisect.bisect_left(durs, src_dur - RELAX_WINDOW_S)
+    hi = bisect.bisect_right(durs, src_dur + RELAX_WINDOW_S)
+    rbest, rscore, rties = None, 0.0, 0
+    for i in range(lo, hi):
+        scene = ranked[i]
+        score = _relaxed_score(src_dur, src_tokens, src_names, hint, models, scene,
+                               tokens[scene["slug"]], names[scene["slug"]])
+        if score <= 0:
+            continue
+        if score > rscore + 0.001:
+            rbest, rscore, rties = scene, score, 1
+        elif score >= rscore - 0.001:
+            rties += 1
+    if rbest and rties == 1:
+        return rbest
+    return None
+
+
+def _relaxed_score(src_dur, src_tokens, src_names, hint, models, scene, scene_tokens, names):
+    scene_dur = scene.get("dur") or 0
+    if abs(src_dur - scene_dur) > RELAX_WINDOW_S:
+        return 0.0
+    sim = _similarity(src_tokens, scene_tokens)
+    if sim < RELAX_SIM_OK:
+        return 0.0
+    if not _actor_hit(src_names, names, hint, models):
+        return 0.0
+    return 1.0 + sim
 
 
 def _name_index(scenes):
