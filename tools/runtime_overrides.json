@@ -1,0 +1,138 @@
+{
+  "generated": "2027-01-01",
+  "note": "Official studio runtimes for AssParade catalogue rows whose API mediabook.length is missing (1 s). Measured from the official assparade.com pages (Wayback Machine snapshots, 2016-2018 layout, span.sr-min => 'MM:SS minutes') or from two independent full-length tube copies that agree on the same duration for 2022 scenes. tools/runtime_fix.py apply(catalog_rows) fills these into rows whose dur is below 60 s.",
+  "overrides": {
+    "8936311": {
+      "slug": "carmela-s-perfect-ass",
+      "title": "Carmela's Perfect Ass",
+      "dur": 2201,
+      "dur_text": "36:41",
+      "source": [
+        "https://www.tnaflix.com/amateur-porn/carmela%27s-perfect-ass/video11604926",
+        "https://www.empflix.com/bigboobs-porn/carmelas-perfect-ass/video3207846"
+      ],
+      "evidence": "Two independent tube listings with exact title agree: both page JSON-LD duration PT00H36M41S (start 2027-01-01)."
+    },
+    "8937231": {
+      "slug": "two-booties-one-big-dick",
+      "title": "Two Booties One Big Dick",
+      "dur": 3412,
+      "dur_text": "56:52",
+      "source": [
+        "https://www.tnaflix.com/big-boobs/%7BNew%7D-Kristy-Black-Marina-May-Two-Booties-One-Big-Cock-%2808-08-2022%29/video7787356",
+        "https://pornone.com/orgy/kristy-ando-marina/278353129/"
+      ],
+      "evidence": "TNAFlix listing '{New} Kristy Black Marina May Two Booties One Big Cock (08-08-2022)' card 3412 s; PornOne 'Kristy Ando Marina' JSON-LD P0DT0H56M52S (3412 s). Two independent copies agree."
+    },
+    "9152821": {
+      "slug": "bouncing-a-huge-ass-on-black-dick",
+      "title": "Bouncing A Huge Ass On Black Dick",
+      "dur": 1998,
+      "dur_text": "33:18",
+      "source": [
+        "https://web.archive.org/web/20180203070939id_/http://assparade.com/",
+        "http://assparade.com/video/3406909/bouncing-a-huge-ass-on-black-dick"
+      ],
+      "evidence": "Official assparade.com card (Wayback snapshot 2018-02-03): 33:18 minutes. PornTrex full copy 1992 s (33:12), 6 s shorter."
+    },
+    "9153131": {
+      "slug": "showing-the-p-a-some-love",
+      "title": "Showing The P.A. Some Love",
+      "dur": 2538,
+      "dur_text": "42:18",
+      "source": [
+        "https://web.archive.org/web/20180203070939id_/http://assparade.com/",
+        "http://assparade.com/video/3406863/showing-the-pa-some-love"
+      ],
+      "evidence": "Official assparade.com card 42:18 minutes; detail page snapshot also shows 42:18 minutes."
+    },
+    "9154021": {
+      "slug": "thief-creampies-keisha-s-big-ass",
+      "title": "Thief Creampies Keisha's Big Ass",
+      "dur": 2250,
+      "dur_text": "37:30",
+      "source": [
+        "https://web.archive.org/web/20180203070939id_/http://assparade.com/",
+        "http://assparade.com/video/3406795/thief-creampies-keishas-big-ass"
+      ],
+      "evidence": "Official assparade.com card 37:30 minutes; detail page snapshot also shows 37:30 minutes."
+    },
+    "9154401": {
+      "slug": "rose-s-sexercise",
+      "title": "Rose's Sexercise",
+      "dur": 1935,
+      "dur_text": "32:15",
+      "source": [
+        "https://web.archive.org/web/20180203070939id_/http://assparade.com/",
+        "http://assparade.com/video/3406767/roses-sexercise"
+      ],
+      "evidence": "Official assparade.com card (Wayback snapshot 2018-02-03): 32:15 minutes."
+    },
+    "9154571": {
+      "slug": "big-dick-in-kelsi-s-ass",
+      "title": "Big Dick in Kelsi's Ass",
+      "dur": 3141,
+      "dur_text": "52:21",
+      "source": [
+        "https://web.archive.org/web/20180203070939id_/http://assparade.com/",
+        "http://assparade.com/video/3406735/big-dick-in-kelsis-ass"
+      ],
+      "evidence": "Official assparade.com card (Wayback snapshot 2018-02-03): 52:21 minutes."
+    },
+    "9155411": {
+      "slug": "amazing-campus-ass",
+      "title": "Amazing Campus Ass",
+      "dur": 2313,
+      "dur_text": "38:33",
+      "source": [
+        "https://web.archive.org/web/20180203070939id_/http://assparade.com/",
+        "http://assparade.com/video/3406601/amazing-campus-ass"
+      ],
+      "evidence": "Official assparade.com card (Wayback snapshot 2018-02-03): 38:33 minutes."
+    },
+    "9159201": {
+      "slug": "jada-stevens-is-the-ass-queen",
+      "title": "Jada Stevens is the Ass Queen",
+      "dur": 2376,
+      "dur_text": "39:36",
+      "source": [
+        "https://web.archive.org/web/20170114041656id_/http://assparade.com/",
+        "http://assparade.com/video/3405985/jada-stevens-is-the-ass-queen"
+      ],
+      "evidence": "Official assparade.com card (Wayback snapshot 2017-01-14): 39:36 minutes."
+    },
+    "9161001": {
+      "slug": "two-asses-are-better-than-one",
+      "title": "Two asses are better than one",
+      "dur": 2727,
+      "dur_text": "45:27",
+      "source": [
+        "https://web.archive.org/web/20170114041656id_/http://assparade.com/",
+        "http://assparade.com/video/3405687/two-asses-are-better-than-one"
+      ],
+      "evidence": "Official assparade.com card (Wayback snapshot 2017-01-14): 45:27 minutes."
+    },
+    "9161341": {
+      "slug": "anally-pounding-luna-star",
+      "title": "Anally Pounding Luna Star",
+      "dur": 3267,
+      "dur_text": "54:27",
+      "source": [
+        "https://web.archive.org/web/20170114041656id_/http://assparade.com/",
+        "http://assparade.com/video/3405625/anally-pounding-luna-star"
+      ],
+      "evidence": "Official assparade.com card (Wayback snapshot 2017-01-14): 54:27 minutes."
+    },
+    "9162411": {
+      "slug": "jada-stevens-and-her-perfect-ass",
+      "title": "Jada Stevens and Her Perfect Ass",
+      "dur": 1773,
+      "dur_text": "29:33",
+      "source": [
+        "https://web.archive.org/web/20160814194630id_/http://assparade.com/video/3405373/jada-stevens-and-her-perfect-ass/",
+        "https://web.archive.org/web/20170114041656id_/http://assparade.com/"
+      ],
+      "evidence": "Official assparade.com detail page snapshot (2016-08-14) 29:33 minutes; card in the 2017-01-14 snapshot also 29:33 minutes."
+    }
+  }
+}

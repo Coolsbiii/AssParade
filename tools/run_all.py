@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import catalog          # noqa: E402
 import match            # noqa: E402
+import runtime_fix      # noqa: E402
 from hosts import scrape_all  # noqa: E402
 
 import title_sweep  # noqa: E402
@@ -47,6 +48,8 @@ HOST_SOURCES = {
     "pornhub.com": ("ph", lambda page, embed: _grab(r"viewkey=([a-zA-Z0-9]+)", page or embed)),
     "xhamster.com": ("xh", lambda page, embed: _grab(r"(-xh[A-Za-z0-9]+)(?:/|$)", page or embed)),
     "pornone.com": ("po", lambda page, embed: _grab(r"/(\d+)/?$", (page or "").split("#")[0])),
+    "pornmz.com": ("pmz", lambda page, embed: _grab(r"id=([^/?#]+)", page)),
+    "spankbang.com": ("sb", lambda page, embed: _grab(r"spankbang\.com/([a-z0-9]+)/", page)),
 }
 MAX_SCENES = 1500
 
@@ -54,6 +57,7 @@ MAX_SCENES = 1500
 def main():
     generated = _now()
     catalog_rows, catalog_notes = catalog.scrape()
+    catalog_rows = runtime_fix.apply(catalog_rows)
     sources, host_notes = scrape_all(catalog_rows)
     matched = match.build(catalog_rows, sources)
     # second pass: search the catalogue's own titles for the scenes still without a source

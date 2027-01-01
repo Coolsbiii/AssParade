@@ -11,7 +11,7 @@ match the studio runtime before anything is published).
 """
 import importlib
 
-MODULES = ("porntrex", "megatube", "freepornvideos", "hooporn", "txxx", "fpo", "eporner", "faplane", "upornia", "hqporner", "allpornstream", "pornstellar", "xvideos", "xnxx", "tnaflix", "pussyspace", "pornhub", "xhamster", "pornone")
+MODULES = ("porntrex", "megatube", "freepornvideos", "hooporn", "txxx", "fpo", "eporner", "faplane", "upornia", "hqporner", "allpornstream", "pornstellar", "xvideos", "xnxx", "tnaflix", "pussyspace", "pornhub", "xhamster", "pornone", "pornmz", "spankbang")
 MAX_NAMES = 800
 
 
