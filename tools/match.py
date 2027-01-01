@@ -26,6 +26,8 @@ MAX_SOURCES = 6
 COARSE_S = 100             # hosts that truncate runtimes to the minute (pussyspace)
 RELAX_WINDOW_S = 120       # re-encodes drift further than DUR_NEAR_S: accepted only on cast + strong title
 RELAX_SIM_OK = 0.60
+RELAX_TITLE_WINDOW_S = 60  # no performer printed: a near-verbatim studio title still needs a small drift
+RELAX_TITLE_COVER = 0.90
 TITLE_COVER_OK = 0.70      # share of the studio title's words (stopword-stripped) the host title must carry
 TITLE_COVER_NEAR = 0.75
 TITLE_COVER_ACTOR = 0.34   # with a credited performer printed in the host title
@@ -247,6 +249,11 @@ def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, all_toke
     if all_cover < 0.5:
         return 0.0
     if _names_in(src_names, cast_names) < 1:
+        # No credited performer printed in the host title: accept only a near-verbatim
+        # studio title on a small drift, so two rare title words must both be present.
+        if (abs(src_dur - scene_dur) <= RELAX_TITLE_WINDOW_S and matched >= 2
+                and cover >= RELAX_TITLE_COVER and all_cover >= RELAX_TITLE_COVER):
+            return 0.5 + cover
         return 0.0
     return 1.0 + cover
 
