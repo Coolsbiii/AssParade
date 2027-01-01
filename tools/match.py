@@ -235,15 +235,28 @@ def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names, mod
     exact = diff <= DUR_TOLERANCE_S
     near = diff <= near_s
     actor = _actor_hit(src_names, names, hint, models)
+    # A studio title that leaves one stopword-stripped token ("College Ass!", "Dasha")
+    # is too generic to match on runtime + title alone; it needs a credited performer too.
+    weak_title = len(scene_tokens) < 2 and not actor
     if exact and actor:
         return 4.0 + sim
-    if exact and sim >= TITLE_AND_DUR_OK:
+    if exact and sim >= TITLE_AND_DUR_OK and not weak_title:
         return 3.0 + sim
     if near and actor and sim >= ACTOR_NEAR_OK:
         return 2.5 + sim
-    if sim >= TITLE_ONLY_OK:
+    if sim >= TITLE_ONLY_OK and not weak_title:
         return 2.0 + sim
     return 0.0
+
+
+def _tokens_in(src_names, toks):
+    toks = list(toks)
+    if not toks:
+        return False
+    for i in range(0, len(src_names) - len(toks) + 1):
+        if src_names[i:i + len(toks)] == toks:
+            return True
+    return False
 
 
 def _actor_hit(src_names, names, hint=(), models=()):
@@ -254,7 +267,10 @@ def _actor_hit(src_names, names, hint=(), models=()):
         hint = list(hint)
         for name in names:
             if util.name_tokens(name) == hint:
-                return True
+                # A search-by-name hit only counts when the host title prints her name:
+                # loose tube search returns unrelated videos whose runtime can collide.
+                if _tokens_in(src_names, hint):
+                    return True
     for model in models:
         toks = util.name_tokens(model)
         if len(toks) < 2:
