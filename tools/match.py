@@ -264,10 +264,9 @@ def _actor_hit(src_names, names, hint=(), models=()):
         hint = list(hint)
         for name in names:
             if util.name_tokens(name) == hint:
-                # A one-word search ("Dasha") is loose: the host returns unrelated videos
-                # whose runtime can collide, so it needs her name printed in the title.
-                # Full two-word names stay accepted on the search word alone.
-                if len(hint) >= 2 or _tokens_in(src_names, hint):
+                # A search-by-name hit only counts when the host title prints her name:
+                # loose tube search returns unrelated videos whose runtime can collide.
+                if _tokens_in(src_names, hint):
                     return True
     for model in models:
         toks = util.name_tokens(model)
