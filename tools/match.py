@@ -168,7 +168,7 @@ def _relaxed_score(src_dur, src_tokens, src_names, hint, models, scene, scene_to
     sim = _similarity(src_tokens, scene_tokens)
     if sim < RELAX_SIM_OK:
         return 0.0
-    if not _actor_hit(src_names, names, hint, models):
+    if not _actor_hit(src_names, names, hint, models, scene_tokens):
         return 0.0
     return 1.0 + sim
 
@@ -211,7 +211,7 @@ def _best_unknown(src, name_index, tokens, names, by_slug):
         if _cover_gate(src, scene):
             continue
         sim = _similarity(src_tokens, tokens[slug])
-        actor = _actor_hit(src_names, names[slug], hint, models)
+        actor = _actor_hit(src_names, names[slug], hint, models, tokens[slug])
         if actor and sim >= TITLE_AND_DUR_OK:
             score = 2.5 + sim
         elif sim >= TITLE_ONLY_OK:
@@ -234,7 +234,7 @@ def _score(src_dur, src_tokens, src_names, hint, scene, scene_tokens, names, mod
     diff = abs(src_dur - scene_dur) if scene_dur else 999
     exact = diff <= DUR_TOLERANCE_S
     near = diff <= near_s
-    actor = _actor_hit(src_names, names, hint, models)
+    actor = _actor_hit(src_names, names, hint, models, scene_tokens)
     if exact and actor:
         return 4.0 + sim
     if exact and sim >= TITLE_AND_DUR_OK:
@@ -256,7 +256,7 @@ def _tokens_in(src_names, toks):
     return False
 
 
-def _actor_hit(src_names, names, hint=(), models=()):
+def _actor_hit(src_names, names, hint=(), models=(), scene_tokens=None):
     """A performer in the cast: either the host's search word is that performer
     (per-performer sweeps), the host tagged her on the page, or the full two-token
     name is printed in the title."""
@@ -264,10 +264,13 @@ def _actor_hit(src_names, names, hint=(), models=()):
         hint = list(hint)
         for name in names:
             if util.name_tokens(name) == hint:
-                # A search-by-name hit only counts when the host title prints her name:
-                # loose tube search returns unrelated videos whose runtime can collide.
-                if _tokens_in(src_names, hint):
-                    return True
+                # One-word studio titles ("Dasha") are too thin to trust a loose name
+                # search alone (it returns another performer's video whose runtime is
+                # close): the host title must print her name. Longer titles keep the rule.
+                if (scene_tokens is not None and len(scene_tokens) < 2
+                        and not _tokens_in(src_names, hint)):
+                    continue
+                return True
     for model in models:
         toks = util.name_tokens(model)
         if len(toks) < 2:
