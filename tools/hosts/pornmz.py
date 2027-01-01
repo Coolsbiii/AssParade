@@ -1,7 +1,8 @@
 """pornmz.com — WordPress tube carrying full-length AssParade uploads.
 
-The WP REST API (posts?tags=70, the "AssParade" tag) lists every post with its title
-and watch page; the watch page carries the runtime (video:duration meta) and the mp4
+The WP REST API lists the posts under the "AssParade" tag (70), the "BangBros" tag
+(71, the network archive that carries most AssParade uploads), tag 15866 and the
+"assparade" full-text search; the watch page carries the runtime (video:duration meta) and the mp4
 inside the player-x.php iframe (base64 q -> tag -> <source src>). Some posts only
 carry an HLS playlist on video.twimg.com; those are skipped because the site player
 proxies plain mp4 files. The mp4 is resolved at play time by server.js, kind 'pmz'."""
@@ -17,9 +18,10 @@ import util
 SITE = "https://pornmz.com"
 API = SITE + "/wp-json/wp/v2/posts?{query}&per_page=100&page={page}"
 SEARCH = SITE + "/wp-json/wp/v2/posts?search={q}&per_page=10&page={page}"
-KEYWORD_QUERIES = ("tags=70", "search=assparade")  # tag "AssParade" + full-text search; the sets differ
-MAX_PAGES = 3
-WORKERS = 4
+KEYWORD_QUERIES = ("tags=70", "tags=71", "tags=15866", "search=assparade")  # AssParade + BangBros tags differ
+MAX_PAGES = 30              # 100 posts a page; the BangBros tag is ~21 pages
+WORKERS = 8
+WANTS_CATALOG = True
 MIN_CARD_S = 19 * 60        # match.py picks the scene's studio runtime
 ISO_RE = re.compile(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 DUR_META_RE = re.compile(r'duration["\']?\s*content=["\']([^"\']+)')
@@ -28,13 +30,74 @@ MP4_RE = re.compile(r'https?://[^\s"\'<>]+\.mp4[^\s"\'<>]*')
 TITLE_RE = re.compile(r"^\s*\[?\s*ass\s*parade\s*\]?\s*[–-]?\s*", re.I)
 
 
-def scrape():
+def scrape(catalog_rows=None):
     out, seen = [], set()
     cards = _api_cards()
+    keep = _prefilter(catalog_rows)
+    if keep is not None:
+        cards = [c for c in cards if keep(c["title"])]
     infos = util.pool_map_safe(_watch, [c["url"] for c in cards], workers=WORKERS)
     for card, info in zip(cards, infos):
         _take(out, seen, card, info)
     return out
+
+
+def _prefilter(catalog_rows):
+    """Skip watch pages whose post title cannot prove any publishable catalogue scene.
+
+    Fetch filter only: the same title/cast evidence match.py uses decides who is a
+    candidate (brand or performer in the post title, or most of the studio title);
+    match.py still checks the runtime and rejects every non-match."""
+    import match
+
+    if not catalog_rows:
+        return None
+    entries, inv = [], {}
+    for scene in catalog_rows:
+        dur = scene.get("dur") or 0
+        if not (dur >= match.MIN_SCENE_S or dur < match.UNKNOWN_DUR_S):
+            continue
+        tokens = match._title_tokens(scene.get("title") or "")
+        actor_words = set()
+        fem = []
+        for actor in scene.get("actors") or []:
+            toks = util.name_tokens(actor.get("name") or "")
+            actor_words.update(toks)
+            if toks and not (actor.get("gender") and actor.get("gender") != "female"):
+                fem.append(toks)
+        distinct = tokens - actor_words - match.GENERIC_WORDS
+        idx = len(entries)
+        entries.append((tokens, distinct, fem))
+        for word in distinct | {t for toks in fem for t in toks}:
+            inv.setdefault(word, set()).add(idx)
+
+    def keep(title):
+        src_tokens = match._title_tokens(title)
+        src_names = util.name_tokens(title)
+        brand = bool(match.ASS_BRAND_RE.search(title))
+        cand = set()
+        for word in src_tokens:
+            cand |= inv.get(word, set())
+        for i in cand:
+            tokens, distinct, fem = entries[i]
+            in_title = match._names_in(src_names, fem)
+            if in_title >= 1:
+                # A credited performer is printed in the post title: brand, two names or
+                # a name-only studio title need no title overlap; otherwise some overlap.
+                if brand or in_title >= 2 or not distinct:
+                    return True
+                matched, cover = match._title_cover(distinct, src_tokens)
+                if matched >= 1 and cover >= 0.2:
+                    return True
+                continue
+            matched, cover = match._title_cover(distinct, src_tokens)
+            if matched >= 2 and cover >= match.TITLE_COVER_OK:
+                _am, all_cover = match._title_cover(tokens, src_tokens)
+                if all_cover >= match.TITLE_COVER_OK:
+                    return True
+        return False
+
+    return keep
 
 
 def search_cards(query, pages=1):
