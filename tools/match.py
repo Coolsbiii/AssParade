@@ -49,6 +49,18 @@ GENERIC_WORDS = {
     "cum", "cums", "cumming", "squirt", "squirting", "orgasm", "orgasms", "load", "loads",
     "get", "gets", "getting", "got", "give", "gives", "giving", "take", "takes", "taking",
     "two", "double", "triple", "one", "some", "more", "most", "very", "too", "all",
+    "good", "time", "times", "know", "knows", "how", "have", "has", "had", "having",
+    "make", "makes", "making", "made", "want", "wants", "wanted", "like", "likes", "loved",
+    "love", "loves", "look", "looks", "looking", "need", "needs", "needed", "way", "ways",
+    "thing", "things", "come", "comes", "coming", "go", "goes", "going", "went", "put",
+    "puts", "let", "lets", "suck", "sucks", "sucked", "sucking", "fuckin", "smokin",
+    "smoking", "just", "still", "back", "out", "off", "over", "again", "ever", "never",
+    "always", "around", "down", "only", "even", "also", "then", "there", "here", "what",
+    "when", "where", "who", "why", "yes", "not", "does", "do", "did", "doing", "done",
+    "say", "says", "said", "tell", "tells", "told", "see", "sees", "seen", "try", "tries",
+    "tried", "use", "uses", "used", "show", "shows", "watch", "watching", "last", "next",
+    "same", "other", "another", "every", "each", "both", "many", "much", "any",
+    "can", "will", "would", "could", "should", "must", "may", "might", "shall",
 }
 # Olivia's rule: no compilations on the site — a host upload whose title says it is one
 # never becomes a scene's source (its runtime would rarely match a studio scene anyway).
@@ -80,7 +92,7 @@ def build(catalog, sources):
     indexed = sorted((s for s in catalog if not _is_unknown(s)), key=lambda s: s.get("dur") or 0)
     durs = [s.get("dur") or 0 for s in indexed]
     unknown = [s for s in catalog if _is_unknown(s)]
-    tokens = {scene["slug"]: _title_tokens(scene.get("title", "")) for scene in catalog}
+    all_tokens = {scene["slug"]: _title_tokens(scene.get("title", "")) for scene in catalog}
     distinct = {scene["slug"]: _distinct_tokens(scene) for scene in catalog}
     names = {scene["slug"]: [a.get("name", "") for a in (scene.get("actors") or [])]
              for scene in catalog}
@@ -89,7 +101,7 @@ def build(catalog, sources):
     unknown_index = _name_index(unknown)
     attached = {}
     for src in sources:
-        scene = _best_match(src, indexed, durs, distinct, cast2, cast1)
+        scene = _best_match(src, indexed, durs, distinct, all_tokens, cast2, cast1)
         if not scene and unknown:
             scene = _best_unknown(src, unknown_index, distinct, cast2, by_slug)
         if scene:
@@ -152,7 +164,7 @@ def _cast_index(catalog):
     return cast2, cast1
 
 
-def _best_match(src, ranked, durs, tokens, cast2, cast1):
+def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
     if not isinstance(src, dict) or not src.get("host"):
         return None
     src_dur = src.get("dur") or 0
@@ -172,7 +184,8 @@ def _best_match(src, ranked, durs, tokens, cast2, cast1):
         if _cover_gate(src, scene):
             continue
         score = _score(src_dur, src_tokens, src_names, models, scene, src.get("title", ""),
-                       tokens[scene["slug"]], cast2[scene["slug"]], cast1[scene["slug"]], window)
+                       tokens[scene["slug"]], all_tokens[scene["slug"]],
+                       cast2[scene["slug"]], cast1[scene["slug"]], window)
         if score <= 0:
             continue
         if score > best_score + 0.001:
@@ -192,7 +205,7 @@ def _best_match(src, ranked, durs, tokens, cast2, cast1):
         if _cover_gate(src, scene):
             continue
         score = _relaxed_score(src_dur, src_tokens, src_names, scene,
-                               tokens[scene["slug"]], cast2[scene["slug"]])
+                               tokens[scene["slug"]], all_tokens[scene["slug"]], cast2[scene["slug"]])
         if score <= 0:
             continue
         if score > rscore + 0.001:
@@ -223,12 +236,15 @@ def _best_match(src, ranked, durs, tokens, cast2, cast1):
     return None
 
 
-def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, cast_names):
+def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, all_tokens, cast_names):
     scene_dur = scene.get("dur") or 0
     if abs(src_dur - scene_dur) > RELAX_WINDOW_S or not scene_tokens:
         return 0.0
     matched, cover = _title_cover(scene_tokens, src_tokens)
     if matched < min(2, len(scene_tokens)) or cover < RELAX_SIM_OK:
+        return 0.0
+    _am, all_cover = _title_cover(all_tokens, src_tokens)
+    if all_cover < 0.5:
         return 0.0
     if _names_in(src_names, cast_names) < 1:
         return 0.0
@@ -292,8 +308,8 @@ def _best_unknown(src, name_index, tokens, cast2, by_slug):
     return best
 
 
-def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_tokens, cast_names,
-           single_names, near_s=DUR_NEAR_S):
+def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_tokens, all_tokens,
+           cast_names, single_names, near_s=DUR_NEAR_S):
     scene_dur = scene.get("dur") or 0
     diff = abs(src_dur - scene_dur) if scene_dur else 999
     exact = diff <= DUR_TOLERANCE_S
@@ -301,6 +317,7 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
     if not near:
         return 0.0
     matched, cover = _title_cover(scene_tokens, src_tokens)
+    _am, all_cover = _title_cover(all_tokens, src_tokens)
     in_title = _names_in(src_names, cast_names)
     for model in models:
         if util.name_tokens(model) in cast_names:
@@ -323,11 +340,11 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
         return 4.0 + cover
     if exact and single_hit and matched >= 1 and cover >= TITLE_COVER_ACTOR:
         return 3.8 + cover
-    if exact and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_OK:
+    if exact and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_OK and all_cover >= 0.7:
         return 3.5 + cover
     if near and in_title >= 1 and matched >= 1 and cover >= TITLE_COVER_ACTOR:
         return 3.0 + cover
-    if near and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_NEAR:
+    if near and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_NEAR and all_cover >= 0.85:
         return 2.8 + cover
     return 0.0
 
