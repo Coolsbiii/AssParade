@@ -28,6 +28,7 @@ MAX_SOURCES = 6
 COARSE_S = 100             # hosts that truncate runtimes to the minute (pussyspace)
 RELAX_WINDOW_S = 120       # re-encodes drift further than DUR_NEAR_S: accepted only on cast + strong title
 RELAX_SIM_OK = 0.45
+PO_MIN_COVER = 0.6         # pornone card titles are URL slug words: the copy must cover the studio title
 # Olivia's rule: no compilations on the site — a host upload whose title says it is one
 # never becomes a scene's source (its runtime would rarely match a studio scene anyway).
 COMPILATION_RE = re.compile(
@@ -105,6 +106,8 @@ def _best_match(src, ranked, durs, tokens, names):
     best, best_score, ties = None, 0.0, 0
     for i in range(lo, hi):
         scene = ranked[i]
+        if src.get("host") == "pornone.com" and not _po_cover_ok(src.get("title", ""), scene.get("title", "")):
+            continue
         score = _score(src_dur, src_tokens, src_names, hint, scene,
                        tokens[scene["slug"]], names[scene["slug"]], models, window)
         if score <= 0:
@@ -122,6 +125,8 @@ def _best_match(src, ranked, durs, tokens, names):
     rbest, rscore, rties = None, 0.0, 0
     for i in range(lo, hi):
         scene = ranked[i]
+        if src.get("host") == "pornone.com" and not _po_cover_ok(src.get("title", ""), scene.get("title", "")):
+            continue
         score = _relaxed_score(src_dur, src_tokens, src_names, hint, models, scene,
                                tokens[scene["slug"]], names[scene["slug"]])
         if score <= 0:
@@ -182,6 +187,8 @@ def _best_unknown(src, name_index, tokens, names, by_slug):
     best, best_score, ties = None, 0.0, 0
     for slug in cands:
         scene = by_slug[slug]
+        if src.get("host") == "pornone.com" and not _po_cover_ok(src.get("title", ""), scene.get("title", "")):
+            continue
         sim = _similarity(src_tokens, tokens[slug])
         actor = _actor_hit(src_names, names[slug], hint, models)
         if actor and sim >= TITLE_AND_DUR_OK:
@@ -254,6 +261,28 @@ def _similarity(a, b):
     jaccard = inter / len(a | b)
     contain = (inter / min(len(a), len(b))) * 0.9
     return max(jaccard, contain)
+
+
+def _po_cover_ok(src_title, scene_title):
+    """PornOne card titles are URL slug words and its search is loose ("big ass", "fuck
+    ass"): a copy only counts when its words cover most of the studio title (4-letter stem
+    fuzzy), so a generic upload cannot ride a runtime coincidence onto a scene."""
+    scene_words = re.findall(r"[a-z0-9']+", (scene_title or "").lower())
+    if not scene_words:
+        return False
+    src_words = re.findall(r"[a-z0-9']+", (src_title or "").lower())
+    hit = 0
+    for word in scene_words:
+        for other in src_words:
+            if word == other:
+                hit += 1
+                break
+            if len(word) >= 4 and len(other) >= 4 and (
+                    word.startswith(other) or other.startswith(word)
+                    or (word[:4] == other[:4] and abs(len(word) - len(other)) <= 1)):
+                hit += 1
+                break
+    return hit / len(scene_words) >= PO_MIN_COVER
 
 
 def _dedupe(sources):
