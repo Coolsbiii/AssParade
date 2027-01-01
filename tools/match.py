@@ -28,7 +28,9 @@ MAX_SOURCES = 6
 COARSE_S = 100             # hosts that truncate runtimes to the minute (pussyspace)
 RELAX_WINDOW_S = 120       # re-encodes drift further than DUR_NEAR_S: accepted only on cast + strong title
 RELAX_SIM_OK = 0.45
-PO_MIN_COVER = 0.6         # pornone card titles are URL slug words: the copy must cover the studio title
+PO_MIN_COVER = 0.6         # slug-word card titles (pornone/pornmz/spankbang): the copy must cover the studio title
+SLUG_TITLE_HOSTS = ("pornone.com", "pornmz.com", "spankbang.com")
+CAST_WINDOW_S = 200        # uploader-retitled copies (BangBros archives): two female names in the title
 # Olivia's rule: no compilations on the site — a host upload whose title says it is one
 # never becomes a scene's source (its runtime would rarely match a studio scene anyway).
 COMPILATION_RE = re.compile(
@@ -38,8 +40,9 @@ COMPILATION_RE = re.compile(
 HOST_RANK = {
     "porntrex.com": 0, "megatube.xxx": 1, "freepornvideos.xxx": 1, "fpo.xxx": 2, "txxx.com": 2,
     "eporner.com": 3, "upornia.com": 3, "xvideos.com": 3, "xnxx.com": 3, "tnaflix.com": 3,
-    "pornhub.com": 3, "pornone.com": 4, "faplane.com": 4, "hooporn.com": 5, "hqporner.com": 5,
-    "allpornstream.com": 6, "pornstellar.com": 6, "xhamster.com": 6, "pussyspace.com": 7,
+    "pornhub.com": 3, "pornone.com": 4, "spankbang.com": 4, "faplane.com": 4, "hooporn.com": 5,
+    "hqporner.com": 5, "pornmz.com": 5, "allpornstream.com": 6, "pornstellar.com": 6,
+    "xhamster.com": 6, "pussyspace.com": 7,
 }
 
 
@@ -62,10 +65,11 @@ def build(catalog, sources):
     names = {scene["slug"]: [a.get("name", "") for a in (scene.get("actors") or [])]
              for scene in catalog}
     by_slug = {scene["slug"]: scene for scene in catalog}
+    cast = {scene["slug"]: _female_cast(scene) for scene in catalog}
     unknown_names = _name_index(unknown)
     attached = {}
     for src in sources:
-        scene = _best_match(src, indexed, durs, tokens, names)
+        scene = _best_match(src, indexed, durs, tokens, names, cast)
         if not scene and unknown:
             scene = _best_unknown(src, unknown_names, tokens, names, by_slug)
         if scene:
@@ -88,7 +92,7 @@ def build(catalog, sources):
     return scenes
 
 
-def _best_match(src, ranked, durs, tokens, names):
+def _best_match(src, ranked, durs, tokens, names, cast=None):
     if not isinstance(src, dict) or not src.get("host"):
         return None
     src_dur = src.get("dur") or 0
@@ -106,7 +110,7 @@ def _best_match(src, ranked, durs, tokens, names):
     best, best_score, ties = None, 0.0, 0
     for i in range(lo, hi):
         scene = ranked[i]
-        if src.get("host") == "pornone.com" and not _po_cover_ok(src.get("title", ""), scene.get("title", "")):
+        if _cover_gate(src, scene):
             continue
         score = _score(src_dur, src_tokens, src_names, hint, scene,
                        tokens[scene["slug"]], names[scene["slug"]], models, window)
@@ -125,7 +129,7 @@ def _best_match(src, ranked, durs, tokens, names):
     rbest, rscore, rties = None, 0.0, 0
     for i in range(lo, hi):
         scene = ranked[i]
-        if src.get("host") == "pornone.com" and not _po_cover_ok(src.get("title", ""), scene.get("title", "")):
+        if _cover_gate(src, scene):
             continue
         score = _relaxed_score(src_dur, src_tokens, src_names, hint, models, scene,
                                tokens[scene["slug"]], names[scene["slug"]])
@@ -137,6 +141,23 @@ def _best_match(src, ranked, durs, tokens, names):
             rties += 1
     if rbest and rties == 1:
         return rbest
+    # Cast pass: uploader-retitled copies (BangBros network archives) print the performers'
+    # names in the title instead of the studio title. Two credited female names in the
+    # host title, runtime within CAST_WINDOW_S, one unique winner only.
+    cbest, chits, cties = None, 0, 0
+    lo = bisect.bisect_left(durs, src_dur - CAST_WINDOW_S)
+    hi = bisect.bisect_right(durs, src_dur + CAST_WINDOW_S)
+    for i in range(lo, hi):
+        scene = ranked[i]
+        hits = _cast_hits(src_names, (cast or {}).get(scene["slug"], ()))
+        if hits < 2:
+            continue
+        if hits > chits:
+            cbest, chits, cties = scene, hits, 1
+        elif hits == chits:
+            cties += 1
+    if cbest and cties == 1:
+        return cbest
     return None
 
 
@@ -187,7 +208,7 @@ def _best_unknown(src, name_index, tokens, names, by_slug):
     best, best_score, ties = None, 0.0, 0
     for slug in cands:
         scene = by_slug[slug]
-        if src.get("host") == "pornone.com" and not _po_cover_ok(src.get("title", ""), scene.get("title", "")):
+        if _cover_gate(src, scene):
             continue
         sim = _similarity(src_tokens, tokens[slug])
         actor = _actor_hit(src_names, names[slug], hint, models)
@@ -264,13 +285,19 @@ def _similarity(a, b):
 
 
 def _po_cover_ok(src_title, scene_title):
-    """PornOne card titles are URL slug words and its search is loose ("big ass", "fuck
-    ass"): a copy only counts when its words cover most of the studio title (4-letter stem
-    fuzzy), so a generic upload cannot ride a runtime coincidence onto a scene."""
-    scene_words = re.findall(r"[a-z0-9']+", (scene_title or "").lower())
+    """Slug-word card titles (PornOne/PornMZ/SpankBang) and loose search ("big ass", "fuck
+    ass"): a copy only counts when its words cover most of the studio title both raw and
+    after stop-word stripping (4-letter stem fuzzy), so a generic upload cannot ride a
+    runtime coincidence onto a scene."""
+    if not _words_cover(re.findall(r"[a-z0-9']+", (scene_title or "").lower()),
+                        re.findall(r"[a-z0-9']+", (src_title or "").lower()), PO_MIN_COVER):
+        return False
+    return _words_cover(util.title_tokens(scene_title or ""), util.title_tokens(src_title or ""), 0.65)
+
+
+def _words_cover(scene_words, src_words, need):
     if not scene_words:
         return False
-    src_words = re.findall(r"[a-z0-9']+", (src_title or "").lower())
     hit = 0
     for word in scene_words:
         for other in src_words:
@@ -282,7 +309,36 @@ def _po_cover_ok(src_title, scene_title):
                     or (word[:4] == other[:4] and abs(len(word) - len(other)) <= 1)):
                 hit += 1
                 break
-    return hit / len(scene_words) >= PO_MIN_COVER
+    return hit / len(scene_words) >= need
+
+
+def _cover_gate(src, scene):
+    """Slug-word hosts and runtime-restored rows need the copy's title to cover the studio title."""
+    if src.get("host") not in SLUG_TITLE_HOSTS and not scene.get("runtime_fixed"):
+        return False
+    return not _po_cover_ok(src.get("title", ""), scene.get("title", ""))
+
+
+def _female_cast(scene):
+    """Two-word female performer names credited on the scene (cast pass)."""
+    out = []
+    for actor in scene.get("actors") or []:
+        if actor.get("gender") and actor.get("gender") != "female":
+            continue
+        toks = util.name_tokens(actor.get("name") or "")
+        if len(toks) >= 2 and toks not in out:
+            out.append(toks)
+    return out
+
+
+def _cast_hits(src_names, cast_names):
+    hit = 0
+    for toks in cast_names:
+        for i in range(0, len(src_names) - len(toks) + 1):
+            if src_names[i:i + len(toks)] == toks:
+                hit += 1
+                break
+    return hit
 
 
 def _dedupe(sources):
