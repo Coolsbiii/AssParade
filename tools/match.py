@@ -16,6 +16,7 @@ RELAX_WINDOW_S = 120       # re-encodes drift further than DUR_NEAR_S: accepted 
 RELAX_SIM_OK = 0.60
 TITLE_COVER_OK = 0.70      # share of the studio title's words (stopword-stripped) the host title must carry
 TITLE_COVER_NEAR = 0.75
+TITLE_COVER_CAST_NEAR = 0.60   # near runtime + only cast printed: still needs most distinct title words
 TITLE_COVER_ACTOR = 0.34   # with a credited performer printed in the host title
 TITLE_MIN_SHARED = 2
 UNKNOWN_TITLE_COVER = 0.7  # no-runtime rows: cast in title + most of the studio title's words
@@ -28,7 +29,7 @@ GENERIC_WORDS = {
     "hot", "sexy", "sex", "milf", "milfs", "teen", "teens", "anal", "oral", "fuck",
     "fucked", "fucking", "fucks", "cock", "cocks", "dick", "dicks", "pussy", "pussies",
     "bbc", "latina", "latin", "latina", "ebony", "blonde", "blond", "brunette", "curvy",
-    "busty", "boobs", "tits", "oily", "oiled", "ride", "riding", "rides", "bounce",
+    "busty", "boobs", "tits", "tit", "horny", "oily", "oiled", "ride", "riding", "rides", "bounce",
     "bounces", "bouncing", "wild", "wet", "hard", "deep", "little", "new", "first",
     "time", "day", "girl", "girls", "chick", "chicks", "babe", "babes", "slut", "sluts",
     "whore", "whored", "amateur", "hardcore", "pov", "xxx", "hd", "4k", "video", "videos",
@@ -151,9 +152,9 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
         return None
     src_dur = src.get("dur") or 0
     if src_dur < MIN_SCENE_S:
-        return None
+        return None            # the host copy itself must be a full scene
     if COMPILATION_RE.search(src.get("title") or ""):
-        return None
+        return None            # compilations never sit on the site
     src_tokens = _title_tokens(src.get("title", ""))
     src_names = util.name_tokens(src.get("title", ""))
     models = src.get("models") or []
@@ -203,7 +204,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
         hits = _names_in(src_names, cast2[scene["slug"]])
         if hits < 2:
             continue
-        if hits > chits:
+        if hits > cties:
             cbest, chits, cties = scene, hits, 1
         elif hits == chits:
             cties += 1
@@ -312,7 +313,7 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
         return 3.8 + cover
     if exact and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_OK and all_cover >= 0.7:
         return 3.5 + cover
-    if near and in_title >= 1 and matched >= 1 and cover >= TITLE_COVER_ACTOR:
+    if near and in_title >= 1 and matched >= 1 and cover >= TITLE_COVER_CAST_NEAR:
         return 3.0 + cover
     if near and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_NEAR and all_cover >= 0.85:
         return 2.8 + cover
