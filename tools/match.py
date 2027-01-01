@@ -142,6 +142,7 @@ def _cast_index(catalog):
                     full.append(toks)
             elif len(toks) == 1 and toks[0] not in single:
                 single.append(toks[0])
+        full = [t for t in full]
         cast2[scene["slug"]] = full
         cast1[scene["slug"]] = single
     return cast2, cast1
@@ -204,7 +205,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
         hits = _names_in(src_names, cast2[scene["slug"]])
         if hits < 2:
             continue
-        if hits > cties:
+        if hits > chits:
             cbest, chits, cties = scene, hits, 1
         elif hits == chits:
             cties += 1
