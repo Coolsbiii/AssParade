@@ -15,7 +15,7 @@ from hosts import (eporner, fpo, listing, megatube, pornhub, pornone, porntrex, 
                    spankbang, tnaflix, xhamster, xnxx, xvideos)
 
 WORKERS = 8
-MAX_SCENES = 600
+MAX_SCENES = 480
 EP_PAGE_SIZE = 20
 XV_SLACK_S = 180           # xvideos cards print the minute only; the watch page has the exact one
 PS_SLACK_S = 150           # pussyspace truncates its cards to the minute; match.py goes coarse
