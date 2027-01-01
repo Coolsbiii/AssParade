@@ -131,6 +131,7 @@ def _distinct_tokens(scene):
 
 
 def _cast_index(catalog):
+    full = []
     cast2, cast1 = {}, {}
     for scene in catalog:
         full, single = [], []
@@ -185,7 +186,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
         scene = ranked[i]
         if _cover_gate(src, scene):
             continue
-        score = _relaxed_score(src_dur, src_tokens, src_names, scene, src.get("title", ""),
+        score = _relaxed_score(src_dur, src_tokens, src_names, scene, src.get("title", ""), src.get("host", ""),
                                tokens[scene["slug"]], all_tokens[scene["slug"]], cast2[scene["slug"]])
         if score <= 0:
             continue
@@ -214,7 +215,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
     return None
 
 
-def _relaxed_score(src_dur, src_tokens, src_names, scene, src_title, scene_tokens, all_tokens, cast_names):
+def _relaxed_score(src_dur, src_tokens, src_names, scene, src_title, src_host, scene_tokens, all_tokens, cast_names):
     scene_dur = scene.get("dur") or 0
     if abs(src_dur - scene_dur) > RELAX_WINDOW_S or not scene_tokens:
         return 0.0
@@ -226,9 +227,7 @@ def _relaxed_score(src_dur, src_tokens, src_names, scene, src_title, scene_token
         return 0.0
     if _names_in(src_names, cast_names) >= 1:
         return 1.0 + cover
-    # no full cast name printed: only a near-verbatim title within 60 s counts,
-    # unless it carries the studio brand or adds at most two extra words
-    if cover >= 0.90 and all_cover >= 0.90 and abs(src_dur - scene_dur) <= 60:
+    if src_host == "pornmz.com" and cover >= 0.90 and all_cover >= 0.90 and abs(src_dur - scene_dur) <= 60:
         brand = bool(ASS_BRAND_RE.search(src_title or ""))
         extras = sum(1 for t in src_tokens if t not in all_tokens and t not in GENERIC_WORDS)
         if brand or extras <= TITLE_ONLY_EXTRA_MAX:
@@ -308,7 +307,9 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
     single_hit = 1 if any(tok in src_names for tok in single_names) else 0
     brand = bool(ASS_BRAND_RE.search(src_title or ""))
     if not scene_tokens:
-        if exact and (in_title >= 1 or single_hit):
+        if exact and in_title >= 1:
+            return 4.0
+        if exact and single_hit and len(src_tokens) > 1:
             return 4.0
         return 0.0
     if len(scene_tokens) < 2:
