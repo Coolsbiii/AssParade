@@ -8,7 +8,20 @@
   var MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December'];
 
-  var state = { all: [], models: [], tags: [], loaded: false, menu: '' };
+  var state = { all: [], models: [], tags: [], loaded: false, menu: '', tagCache: {}, tagLoading: {} };
+  var view = { kind: '', slug: '' };
+  var currentSources = [];
+  var cleanups = [];
+
+  // Views register teardown work here (promo timer, player watchdog) so navigating away
+  // never leaves a timer that touches the next page's DOM.
+  function onCleanup(fn) { cleanups.push(fn); }
+  function runCleanup() {
+    while (cleanups.length) {
+      var fn = cleanups.pop();
+      try { fn(); } catch (err) {}
+    }
+  }
 
   // ---------- helpers ----------
   function esc(s) {
@@ -16,8 +29,11 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
+  // Same rules as server.js slugify (NFKD, ASCII only, dashes, 80 chars) so tag/model
+  // keys built in the browser match the keys the server builds.
   function slugify(text) {
-    return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return String(text || '').normalize('NFKD').replace(/[^\x20-\x7e]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
   }
   function longDate(iso) {
     var p = String(iso || '').split('-').map(Number);
@@ -30,9 +46,16 @@
   }
   function bg(url) { return url ? 'background-image:url(&quot;' + esc(url) + '&quot;)' : ''; }
   function qs(name) { return new URLSearchParams(location.search).get(name) || ''; }
+  function searchTerms() {
+    return qs('q').toLowerCase().split(/\s+/).filter(function (t) { return !!t; });
+  }
   function watchHref(s) { return '/video/' + s.id + '/' + encodeURIComponent(s.slug); }
   function modelHref(m) { return '/model/' + encodeURIComponent(m.slug); }
   function tagHref(t) { return '/videos?tag=' + encodeURIComponent(slugify(t)); }
+  function tagLabel(key) {
+    var hit = state.tags.filter(function (t) { return t.key === key; })[0];
+    return hit ? hit.label : key;
+  }
 
   function go(url, replace) {
     state.menu = '';
@@ -55,9 +78,10 @@
     }).join(', ');
     var extra = actors.length > 3 ? ' <span class="plus">+' + (actors.length - 3) + '</span>' : '';
     var titleAttr = esc(s.title) + ' Porn Photo with ' + esc(actors.map(function (a) { return a.name; }).join(', ')) + ' naked';
+    var src = s.thumb || s.art || '';
     return '<article class="card">' +
       '<a class="thumb" href="' + watchHref(s) + '" data-link aria-label="' + titleAttr + '">' +
-        '<img loading="lazy" src="' + esc(s.thumb || s.art || '') + '" alt="' + titleAttr + '">' +
+        (src ? '<img loading="lazy" decoding="async" src="' + esc(src) + '" alt="' + titleAttr + '">' : '') +
         '<span class="dur">' + esc(s.durText) + '</span>' +
       '</a>' +
       '<div class="cinfo">' +
@@ -95,8 +119,8 @@
   }
 
   function modelCardHTML(m) {
-    return '<a class="gcard" href="' + modelHref(m) + '" data-link>' +
-      '<div class="gimg" style="' + bg(m.thumb) + '"></div>' +
+    return '<a class="gcard" href="' + modelHref(m) + '" data-link data-name="' + esc((m.name || '').toLowerCase()) + '">' +
+      '<div class="gimg">' + (m.thumb ? '<img loading="lazy" decoding="async" src="' + esc(m.thumb) + '" alt="' + esc(m.name) + '">' : '') + '</div>' +
       '<div class="gname">' + esc(m.name) + '<span class="gcount">' + m.count + ' videos</span></div>' +
     '</a>';
   }
@@ -111,7 +135,7 @@
     html += '<button class="pgwords" data-pg="' + Math.max(1, page - 1) + '"' + (page === 1 ? ' disabled' : '') + '>Previous Page</button>';
     html += '<button data-pg="' + Math.max(1, page - 1) + '" aria-label="Previous"' + (page === 1 ? ' disabled' : '') + '>‹</button>';
     for (var p = from; p <= to; p++) {
-      html += '<button data-pg="' + p + '"' + (p === page ? ' class="on"' : '') + '>' + p + '</button>';
+      html += '<button data-pg="' + p + '"' + (p === page ? ' class="on" aria-current="page"' : '') + '>' + p + '</button>';
     }
     html += '<button data-pg="' + Math.min(pages, page + 1) + '" aria-label="Next"' + (page === pages ? ' disabled' : '') + '>›</button>';
     html += '<button class="pgwords" data-pg="' + Math.min(pages, page + 1) + '"' + (page === pages ? ' disabled' : '') + '>Next Page</button>';
@@ -123,7 +147,7 @@
   // ---------- home ----------
   function promoHTML(latest) {
     var slides = [
-      { kicker: 'ASS PARADE', title: 'Every Scene. Full Length. Free.', sub: 'No paywall, no signup — full scenes 30:00 and up.', cta: 'WATCH NOW', href: '/videos', art: (latest[0] || {}).art || '' },
+      { kicker: 'ASS PARADE', title: 'Every Scene. Full Length. Free.', sub: 'No paywall, no signup — every full-length scene free.', cta: 'WATCH NOW', href: '/videos', art: (latest[0] || {}).art || '' },
       { kicker: 'NEW THIS WEEK', title: (latest[0] || {}).title || 'Ass Parade', sub: 'Now playing in full — ' + ((latest[0] || {}).durText || '') + ' complete scene.', cta: 'PLAY FREE', href: latest[0] ? watchHref(latest[0]) : '/videos', art: (latest[1] || latest[0] || {}).art || '' },
       { kicker: 'NO COMMITMENTS', title: 'Easy Cancel Online Anytime!', sub: 'The whole AssParade catalogue in full, free on every device.', cta: 'BROWSE ALL', href: '/videos', art: (latest[2] || latest[0] || {}).art || '' }
     ];
@@ -160,41 +184,85 @@
         '<a class="more" href="/girls" data-link>More girls</a></div>' +
         '<div class="girls-rail">' + state.models.slice(0, 12).map(function (m) {
           return '<a class="girl" href="' + modelHref(m) + '" data-link>' +
-            '<div class="gimg" style="' + bg(m.thumb) + '"></div>' +
+            '<div class="gimg">' + (m.thumb ? '<img loading="lazy" decoding="async" src="' + esc(m.thumb) + '" alt="' + esc(m.name) + '">' : '') + '</div>' +
             '<div class="gname">' + esc(m.name) + '</div></a>';
         }).join('') + '</div>' +
       '</section>';
   }
 
   // ---------- videos list ----------
-  function filtered(scene) {
-    var q = qs('q').toLowerCase().trim();
-    var tag = qs('tag');
-    var year = qs('year');
-    if (tag && !(scene.tags || []).some(function (t) { return slugify(t) === tag; })) return false;
+  // Tags in the list API are cut to 12 per scene, so a tag filter asks the server
+  // (/api/scenes?tag=, which checks the full tag list on every scene) and caches it.
+  function fetchTag(tag) {
+    if (state.tagLoading[tag]) return;
+    state.tagLoading[tag] = true;
+    fetch('/api/scenes?tag=' + encodeURIComponent(tag)).then(function (r) {
+      if (!r.ok) throw new Error('tag ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      state.tagCache[tag] = data.scenes || [];
+      delete state.tagLoading[tag];
+      if (state.loaded && qs('tag') === tag) render();
+    }).catch(function () {
+      state.tagCache[tag] = [];
+      delete state.tagLoading[tag];
+      if (state.loaded && qs('tag') === tag) render();
+    });
+  }
+
+  function matchScene(scene, terms, year) {
     if (year && String(scene.date || '').slice(0, 4) !== year) return false;
-    if (q) {
-      var hay = scene.title.toLowerCase() + ' ' + (scene.actors || []).map(function (a) { return a.name.toLowerCase(); }).join(' ');
-      if (hay.indexOf(q) === -1) return false;
+    if (!terms.length) return true;
+    var hay = (scene.title || '').toLowerCase() + ' '
+      + (scene.actors || []).map(function (a) { return (a.name || '').toLowerCase(); }).join(' ') + ' '
+      + (scene.tags || []).join(' ').toLowerCase();
+    for (var i = 0; i < terms.length; i++) {
+      if (hay.indexOf(terms[i]) === -1) return false;
     }
     return true;
   }
 
+  function relevance(scene, terms) {
+    var title = (scene.title || '').toLowerCase();
+    var score = 0;
+    if (terms.length && title.indexOf(terms.join(' ')) !== -1) score += 6;
+    terms.forEach(function (t) {
+      if (title.indexOf(t) === 0) score += 6;
+      else if (title.indexOf(t) !== -1) score += 4;
+      if ((scene.actors || []).some(function (a) { return (a.name || '').toLowerCase().indexOf(t) !== -1; })) score += 3;
+      if ((scene.tags || []).some(function (x) { return String(x).toLowerCase().indexOf(t) !== -1; })) score += 1;
+    });
+    score += Math.min(2, (Number(scene.views) || 0) / 500000);
+    return score;
+  }
+
   function sorted(list) {
-    var sort = qs('sort') || 'newest';
+    var hasQ = !!qs('q');
+    var sort = qs('sort') || (hasQ ? 'relevance' : 'newest');
     var arr = list.slice();
     if (sort === 'views') arr.sort(function (a, b) { return (b.views || 0) - (a.views || 0); });
     else if (sort === 'longest') arr.sort(function (a, b) { return b.dur - a.dur; });
     else if (sort === 'az') arr.sort(function (a, b) { return a.title.localeCompare(b.title); });
+    else if (sort === 'relevance' && hasQ) {
+      var terms = searchTerms();
+      arr = arr.map(function (s, i) { return { s: s, i: i, score: relevance(s, terms) }; })
+        .sort(function (a, b) { return b.score - a.score || a.i - b.i; })
+        .map(function (x) { return x.s; });
+    }
     return arr;
   }
 
   function filterRowHTML() {
-    var sortLabels = { newest: 'Newest', views: 'Most Viewed', longest: 'Longest', az: 'Title A–Z' };
-    var sort = qs('sort') || 'newest';
+    var hasQ = !!qs('q');
+    var sortLabels = hasQ
+      ? { relevance: 'Relevance', newest: 'Newest', views: 'Most Viewed', longest: 'Longest', az: 'Title A–Z' }
+      : { newest: 'Newest', views: 'Most Viewed', longest: 'Longest', az: 'Title A–Z' };
+    var defaultSort = hasQ ? 'relevance' : 'newest';
+    var sort = qs('sort') || defaultSort;
+    if (!sortLabels[sort]) sort = defaultSort;
     var tag = qs('tag');
     var year = qs('year');
-    var tagLabel = tag ? ((state.tags.filter(function (t) { return t.key === tag; })[0] || {}).label || tag) : '';
+    var tagLabelText = tag ? tagLabel(tag) : '';
     var years = [];
     state.all.forEach(function (s) {
       var y = String(s.date || '').slice(0, 4);
@@ -203,9 +271,10 @@
     years.sort(function (a, b) { return b.localeCompare(a); });
 
     var html = '<div class="filterrow">' +
-      '<button class="fbtn' + (tag ? ' on' : '') + '" data-menu="tag">' + (tagLabel ? esc(tagLabel) : 'Filter by') + '</button>' +
-      '<button class="fbtn' + (year ? ' on' : '') + '" data-menu="year">' + (year ? esc(year) : 'Date Range') + '</button>' +
-      '<button class="fbtn' + (sort !== 'newest' ? ' on' : '') + '" data-menu="sort">Sort by' + (sort !== 'newest' ? ': ' + esc(sortLabels[sort]) : '') + '</button>' +
+      '<button class="fbtn' + (tag ? ' on' : '') + '" data-menu="tag" aria-expanded="' + (state.menu === 'tag') + '">' + (tagLabelText ? esc(tagLabelText) : 'Filter by') + '</button>' +
+      '<button class="fbtn' + (year ? ' on' : '') + '" data-menu="year" aria-expanded="' + (state.menu === 'year') + '">' + (year ? esc(year) : 'Date Range') + '</button>' +
+      '<button class="fbtn' + (sort !== defaultSort ? ' on' : '') + '" data-menu="sort" aria-expanded="' + (state.menu === 'sort') + '">Sort by' + (sort !== defaultSort ? ': ' + esc(sortLabels[sort]) : '') + '</button>' +
+      (hasQ || tag || year ? '<button class="fbtn fclear" data-clear="1">Clear filters</button>' : '') +
     '</div>';
     if (state.menu === 'tag') {
       html += '<div class="fmenu">' +
@@ -229,28 +298,28 @@
   }
 
   function videosView() {
-    var list = sorted(state.all.filter(filtered));
+    var tag = qs('tag');
+    var cached = tag && Object.prototype.hasOwnProperty.call(state.tagCache, tag);
+    if (tag && !cached) fetchTag(tag);
+    var base = tag ? (cached ? state.tagCache[tag] : null) : state.all;
+    var terms = searchTerms();
+    var year = qs('year');
+    var list = base ? sorted(base.filter(function (s) { return matchScene(s, terms, year); })) : [];
     var page = Math.max(1, parseInt(qs('page') || '1', 10) || 1);
     var pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
     if (page > pages) page = pages;
     var slice = list.slice((page - 1) * PER_PAGE, page * PER_PAGE);
-    var tag = qs('tag');
     var q = qs('q');
     var title = 'Ass Parade Videos';
-    if (tag) {
-      var t = state.tags.filter(function (x) { return x.key === tag; })[0];
-      title = t ? t.label : tag;
-    } else if (q) {
-      title = 'Search: “' + q + '”';
-    }
+    if (q) title = 'Search: “' + q + '”';
+    else if (tag) title = tagLabel(tag);
     return '<div class="wrap">' +
       '<div class="pghead">' +
         '<h1 class="pgtitle">' + esc(title) + '</h1>' +
-        '<div class="pgcount"><b>' + list.length + '</b><span>FULL-LENGTH SCENES · 30:00+ · 100% FREE</span></div>' +
+        '<div class="pgcount"><b>' + (base ? list.length : '…') + '</b><span>FULL-LENGTH SCENES · 100% FREE</span></div>' +
       '</div>' +
       '<div class="wrap-f">' + filterRowHTML() + '</div>' +
-      gridHTML(slice) +
-      pagerHTML(list.length, page) +
+      (base ? gridHTML(slice) + pagerHTML(list.length, page) : '<div class="loading-note">Loading scenes…</div>') +
     '</div>';
   }
 
@@ -259,9 +328,12 @@
     for (var i = 0; i < state.all.length; i++) if (state.all[i].slug === slug) return state.all[i];
     return null;
   }
+  function findById(id) {
+    for (var i = 0; i < state.all.length; i++) if (String(state.all[i].id) === String(id)) return state.all[i];
+    return null;
+  }
 
-  function watchView(slug) {
-    var scene = findScene(slug);
+  function watchView(scene) {
     if (!scene) {
       return '<div class="wrap"><div class="pghead"><h1>Scene not found</h1>' +
         '<p><a href="/videos" data-link>Back to videos</a></p></div></div>';
@@ -273,10 +345,12 @@
     return '<div class="watch" data-watch="' + esc(scene.slug) + '">' +
       '<div class="wrap">' +
         '<div class="player" id="player" data-slug="' + esc(scene.slug) + '">' +
-          '<img class="poster" src="' + esc(eagerArt) + '" alt="' + esc(scene.title) + '">' +
+          (eagerArt ? '<img class="poster" src="' + esc(eagerArt) + '" alt="' + esc(scene.title) + '">' : '') +
           '<button class="playbtn" id="playbtn" aria-label="Play">' +
-            '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>' +
+            '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>' +
+          '</button>' +
         '</div>' +
+        '<p class="pkeys">Shortcuts: Space play/pause · ← / → seek 5s · F fullscreen · M mute</p>' +
         '<div class="wdet">' +
           '<h2 class="wdate">' + esc(longDate(scene.date)) + '</h2>' +
           '<h1>' + esc(scene.title) + '</h1>' +
@@ -318,27 +392,52 @@
     return scored.slice(0, count).map(function (x) { return x.s; });
   }
 
+  function sourceLinks(sources) {
+    var seen = {};
+    return sources.filter(function (s) {
+      if (!s || !s.name || seen[s.name]) return false;
+      seen[s.name] = true;
+      return true;
+    }).map(function (s) {
+      var href = s.page || s.embed || '';
+      return href
+        ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(s.name) + ' ↗</a>'
+        : esc(s.name);
+    });
+  }
+
   function loadWatch(slug) {
-    fetch('/api/scene/' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (data) {
+    fetch('/api/scene/' + encodeURIComponent(slug)).then(function (r) {
+      if (!r.ok) throw new Error('scene ' + r.status);
+      return r.json();
+    }).then(function (data) {
+      if (view.kind !== 'watch' || view.slug !== slug) return;
       var scene = data.scene || {};
+      currentSources = scene.sources || [];
       var box = $('#wdescbox');
       if (box && scene.desc) { $('#wdesc').textContent = scene.desc; box.hidden = false; }
       var feat = $('#featured');
       if (feat && data.similar && data.similar.length) feat.innerHTML = gridHTML(data.similar);
       var srcBox = $('#wsources');
-      if (srcBox && scene.sources && scene.sources.length) {
-        var seenNames = {};
-        var links = scene.sources.filter(function (s) {
-          if (seenNames[s.name]) return false;
-          seenNames[s.name] = true;
-          return true;
-        }).map(function (s) {
-          var href = s.page || s.embed || '#';
-          return '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(s.name) + ' ↗</a>';
-        });
-        srcBox.innerHTML = 'Runtime ' + esc(scene.durText) + ' · source: ' + links.join(' · ');
+      if (srcBox && currentSources.length) {
+        srcBox.innerHTML = 'Runtime ' + esc(scene.durText) + ' · source: ' + sourceLinks(currentSources).join(' · ');
+      }
+      var wsrc = $('#wsrc');
+      if (wsrc && currentSources.length) {
+        wsrc.innerHTML = 'Free stream via ' + sourceLinks(currentSources).join(' / ');
       }
     }).catch(function () {});
+  }
+
+  function toggleFullscreen() {
+    var player = $('#player');
+    if (!player) return;
+    if (document.fullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen();
+    } else if (player.requestFullscreen) {
+      var p = player.requestFullscreen();
+      if (p && p.catch) p.catch(function () {});
+    }
   }
 
   function initPlayer(slug) {
@@ -349,6 +448,10 @@
     var watchdog = null;
 
     function clearWatch() { if (watchdog) { clearTimeout(watchdog); watchdog = null; } }
+    onCleanup(function () {
+      clearWatch();
+      player.setAttribute('data-stale', '1');
+    });
 
     function start() {
       if (started) return;
@@ -374,8 +477,15 @@
       video.addEventListener('loadeddata', function () { clearWatch(); load.hidden = true; });
       video.addEventListener('playing', function () { clearWatch(); load.hidden = true; });
       video.addEventListener('canplay', function () { clearWatch(); load.hidden = true; });
-      video.addEventListener('error', function () { clearWatch(); fallback(slug); });
-      watchdog = setTimeout(function () { if (video.readyState < 2) fallback(slug); }, 20000);
+      video.addEventListener('error', function () {
+        clearWatch();
+        if (player.getAttribute('data-stale') === '1' || !document.body.contains(player)) return;
+        fallback(slug);
+      });
+      watchdog = setTimeout(function () {
+        if (player.getAttribute('data-stale') === '1' || !document.body.contains(player)) return;
+        if (video.readyState < 2) fallback(slug);
+      }, 20000);
       video.src = '/api/stream/' + encodeURIComponent(slug);
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
@@ -386,11 +496,13 @@
 
   function fallback(slug) {
     var player = $('#player');
-    if (!player || player.getAttribute('data-fallback') === '1') return;
+    if (!player || view.kind !== 'watch' || view.slug !== slug) return;
+    if (player.getAttribute('data-fallback') === '1') return;
     player.setAttribute('data-fallback', '1');
     var load = $('#pload');
     if (load) load.textContent = 'OPENING MIRROR PLAYER…';
     fetch('/api/embed/' + encodeURIComponent(slug)).then(function (r) { return r.json(); }).then(function (data) {
+      if (view.kind !== 'watch' || view.slug !== slug || !document.body.contains(player)) return;
       var video = $('#player-video');
       if (load) load.remove();
       if (data && data.embed) {
@@ -400,19 +512,41 @@
         iframe.setAttribute('allowfullscreen', '');
         iframe.setAttribute('referrerpolicy', 'no-referrer');
         iframe.setAttribute('allow', 'autoplay; fullscreen; encrypted-media');
+        iframe.setAttribute('title', 'Mirror player');
         player.appendChild(iframe);
+        var href = data.page || data.embed;
+        if (href) {
+          var a = document.createElement('a');
+          a.className = 'psrc';
+          a.href = href;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = 'Open on source ↗';
+          player.appendChild(a);
+        }
       } else {
         mirrorMessage(player, video, data && data.page);
       }
-    }).catch(function () { mirrorMessage(player, $('#player-video'), null); });
+    }).catch(function () {
+      if (view.kind === 'watch' && view.slug === slug) mirrorMessage(player, $('#player-video'), null);
+    });
   }
 
   function mirrorMessage(player, video, page) {
     if (video) video.remove();
+    var load = player.querySelector('.pload');
+    if (load) load.remove();
+    var links = [];
+    if (page) links.push('<a href="' + esc(page) + '" target="_blank" rel="noopener">Watch the full scene on the source site ↗</a>');
+    var seen = {};
+    currentSources.forEach(function (s) {
+      if (links.length >= 5 || !s.page || seen[s.name]) return;
+      seen[s.name] = true;
+      links.push('<a href="' + esc(s.page) + '" target="_blank" rel="noopener">' + esc(s.name) + ' ↗</a>');
+    });
     var msg = document.createElement('div');
     msg.className = 'pmsg';
-    msg.innerHTML = 'The stream could not be reached right now.<br>' +
-      (page ? '<a href="' + esc(page) + '" target="_blank" rel="noopener">Watch the full scene on the source site ↗</a>' : '');
+    msg.innerHTML = 'The stream could not be reached right now.<br>' + links.join('<br>');
     player.appendChild(msg);
   }
 
@@ -420,14 +554,57 @@
   function girlsView() {
     return '<div class="wrap">' +
       '<div class="pghead"><h1 class="pgtitle">Ass Parade Girls</h1>' +
-      '<div class="pgcount"><b>' + state.models.length + '</b><span>MODELS · FULL-LENGTH SCENES ONLY</span></div></div>' +
-      '<div class="girls-grid" style="margin-top:10px">' + state.models.map(modelCardHTML).join('') + '</div>' +
+      '<div class="pgcount"><b id="girlcount">' + state.models.length + '</b><span>MODELS · FULL-LENGTH SCENES ONLY</span></div></div>' +
+      '<div class="gsearch"><input id="girlsearch" type="search" placeholder="Search girls" aria-label="Search girls" autocomplete="off"></div>' +
+      '<div class="girls-grid" id="girlsgrid" style="margin-top:10px">' + state.models.map(modelCardHTML).join('') + '</div>' +
+      '<p class="empty" id="girlsempty" hidden>No models found.</p>' +
     '</div>';
   }
 
+  function initGirlsSearch() {
+    var input = $('#girlsearch');
+    if (!input) return;
+    input.addEventListener('input', function () {
+      var q = input.value.trim().toLowerCase();
+      var cards = $$('#girlsgrid .gcard');
+      var shown = 0;
+      cards.forEach(function (c) {
+        var hit = !q || (c.getAttribute('data-name') || '').indexOf(q) !== -1;
+        c.hidden = !hit;
+        if (hit) shown += 1;
+      });
+      var count = $('#girlcount');
+      if (count) count.textContent = shown;
+      var empty = $('#girlsempty');
+      if (empty) empty.hidden = shown !== 0;
+    });
+  }
+
+  // Card links credit every performer, so a male or one-off performer slug must still
+  // resolve to a page even when she/he is not in the female models index.
+  function findActor(slug) {
+    for (var i = 0; i < state.models.length; i++) if (state.models[i].slug === slug) return state.models[i];
+    var name = '', count = 0, thumb = '';
+    for (var j = 0; j < state.all.length; j++) {
+      var acts = state.all[j].actors || [];
+      for (var k = 0; k < acts.length; k++) {
+        if (acts[k].slug === slug) {
+          name = acts[k].name;
+          count += 1;
+          if (!thumb) thumb = state.all[j].thumb || state.all[j].art || '';
+          break;
+        }
+      }
+    }
+    return name ? { slug: slug, name: name, count: count, thumb: thumb } : null;
+  }
+
   function modelView(slug) {
-    var model = state.models.filter(function (m) { return m.slug === slug; })[0];
-    if (!model) return '<div class="wrap"><div class="pghead"><h1>Model not found</h1></div></div>';
+    var model = findActor(slug);
+    if (!model) {
+      return '<div class="wrap"><div class="pghead"><h1>Model not found</h1>' +
+        '<p><a href="/girls" data-link>Ass Parade Girls</a></p></div></div>';
+    }
     var list = state.all.filter(function (s) {
       return (s.actors || []).some(function (a) { return a.slug === slug; });
     });
@@ -438,46 +615,70 @@
     return '<div class="wrap">' +
       '<div class="modelnav"><a href="/girls" data-link>Ass Parade Girls</a> / ' + esc(model.name) + '</div>' +
       '<div class="modelhead"><h1>' + esc(model.name) + '</h1>' +
-        '<p>' + list.length + ' full-length AssParade videos · 30:00+ · free</p></div>' +
+        '<p>' + list.length + ' full-length AssParade videos · free</p></div>' +
       '<div style="margin-top:10px">' + gridHTML(slice) + '</div>' +
       pagerHTML(list.length, page) +
     '</div>';
   }
 
   // ---------- router ----------
-  function render() {
-    var path = decodeURIComponent(location.pathname);
-    var html;
-    if (!state.loaded) return;
-    if (path === '/' || path === '') {
-      html = homeView();
-    } else if (path === '/videos' || path === '/videos/') {
-      html = videosView();
-    } else if (/^\/video\/[^/]+\/[^/]+/.test(path)) {
-      var slug = path.split('/').pop();
-      html = watchView(slug);
-    } else if (path === '/girls' || path === '/girls/') {
-      html = girlsView();
-    } else if (path.indexOf('/model/') === 0) {
-      html = modelView(path.slice('/model/'.length).replace(/\/$/, ''));
-    } else if (path.indexOf('/tag/') === 0) {
-      history.replaceState({}, '', '/videos?tag=' + encodeURIComponent(path.slice('/tag/'.length)));
-      html = videosView();
-    } else {
-      html = '<div class="wrap"><div class="pghead"><h1>404</h1><p><a href="/" data-link>Home</a></p></div></div>';
-    }
-    app.innerHTML = html;
-    afterRender(path);
-    markNav(path);
-    setTitle(path);
+  function parseWatch(path) {
+    var parts = path.split('/').filter(Boolean);
+    if (parts[0] !== 'video') return null;
+    return { id: parts[1] || '', slug: parts[2] || '' };
   }
 
-  function afterRender(path) {
-    if (path === '/' || path === '') initPromo();
-    if (/^\/video\//.test(path)) {
-      var slug = path.split('/').pop();
-      initPlayer(slug);
-      loadWatch(slug);
+  function render() {
+    if (!state.loaded) return;
+    runCleanup();
+    var path;
+    try { path = decodeURIComponent(location.pathname); } catch (err) { path = location.pathname; }
+    var html, kind = '', slug = '', navPath = path;
+    if (path === '/' || path === '') {
+      html = homeView();
+      kind = 'home';
+    } else if (path === '/videos' || path === '/videos/') {
+      html = videosView();
+      kind = 'videos';
+    } else if (path.indexOf('/video/') === 0) {
+      var route = parseWatch(path) || { id: '', slug: '' };
+      var scene = findScene(route.slug) || (route.id ? findById(route.id) : null);
+      if (scene && scene.slug !== route.slug) {
+        try { history.replaceState({}, '', watchHref(scene)); } catch (err) {}
+      }
+      slug = scene ? scene.slug : route.slug;
+      currentSources = [];
+      html = watchView(scene);
+      kind = 'watch';
+    } else if (path === '/girls' || path === '/girls/') {
+      html = girlsView();
+      kind = 'girls';
+    } else if (path.indexOf('/model/') === 0) {
+      slug = path.slice('/model/'.length).replace(/\/$/, '');
+      html = modelView(slug);
+      kind = 'model';
+    } else if (path.indexOf('/tag/') === 0) {
+      slug = slugify(path.slice('/tag/'.length).replace(/\/$/, ''));
+      navPath = '/videos';
+      try { history.replaceState({}, '', '/videos?tag=' + encodeURIComponent(slug)); } catch (err) {}
+      html = videosView();
+      kind = 'videos';
+    } else {
+      html = '<div class="wrap"><div class="pghead"><h1>404</h1><p><a href="/" data-link>Home</a></p></div></div>';
+      kind = 'other';
+    }
+    view = { kind: kind, slug: slug };
+    app.innerHTML = html;
+    afterRender();
+    markNav(navPath);
+    setTitle();
+  }
+
+  function afterRender() {
+    if (view.kind === 'home') initPromo();
+    if (view.kind === 'watch') {
+      initPlayer(view.slug);
+      loadWatch(view.slug);
       var head = $('#acchead');
       if (head) {
         head.addEventListener('click', function () {
@@ -489,24 +690,27 @@
         });
       }
     }
-    var w = $('.watch');
-    document.body.classList.toggle('on-watch', !!w);
+    if (view.kind === 'girls') initGirlsSearch();
+    document.body.classList.toggle('on-watch', view.kind === 'watch');
   }
 
-  function setTitle(path) {
+  function setTitle() {
     var base = 'AssParade | Exclusive Big Ass Videos';
     var title = base;
-    if (/^\/video\//.test(path)) {
-      var scene = findScene(path.split('/').pop());
+    if (view.kind === 'watch') {
+      var scene = findScene(view.slug);
       if (scene) title = scene.title + ' — AssParade';
-    } else if (path.indexOf('/model/') === 0) {
-      var slug = path.slice('/model/'.length);
-      var m = state.models.filter(function (x) { return x.slug === slug; })[0];
+    } else if (view.kind === 'model') {
+      var m = findActor(view.slug);
       title = (m ? m.name : 'Model') + ' — AssParade';
-    } else if (path.indexOf('/girls') === 0) {
+    } else if (view.kind === 'girls') {
       title = 'Ass Parade Girls — AssParade';
-    } else if (path.indexOf('/videos') === 0) {
-      title = 'AssParade Videos | Full-Length HD Scenes';
+    } else if (view.kind === 'videos') {
+      var q = qs('q');
+      var tag = qs('tag');
+      if (q) title = 'Search: ' + q + ' — AssParade';
+      else if (tag) title = tagLabel(tag) + ' — AssParade';
+      else title = 'AssParade Videos | Full-Length HD Scenes';
     }
     document.title = title;
   }
@@ -516,6 +720,7 @@
       var href = a.getAttribute('href');
       var on = href === '/' ? path === '/' : path.indexOf(href) === 0;
       a.classList.toggle('on', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
   }
 
@@ -537,10 +742,16 @@
       if (timer) clearInterval(timer);
       timer = setInterval(function () { show(index + 1); }, 6000);
     }
+    onCleanup(function () { if (timer) { clearInterval(timer); timer = null; } });
     var prev = $('#promo-prev');
     var next = $('#promo-next');
     if (prev) prev.addEventListener('click', function (e) { e.preventDefault(); show(index - 1); auto(); });
     if (next) next.addEventListener('click', function (e) { e.preventDefault(); show(index + 1); auto(); });
+    var dotsWrap = $('#promo-dots');
+    if (dotsWrap) dotsWrap.addEventListener('click', function (e) {
+      var n = dots.indexOf(e.target);
+      if (n !== -1) { show(n); auto(); }
+    });
     auto();
   }
 
@@ -561,13 +772,21 @@
       render();
       return;
     }
+    var clearBtn = e.target.closest ? e.target.closest('[data-clear]') : null;
+    if (clearBtn) {
+      state.menu = '';
+      var si = $('#searchinput');
+      if (si) si.value = '';
+      go('/videos');
+      return;
+    }
     var setBtn = e.target.closest ? e.target.closest('[data-set]') : null;
     if (setBtn) {
       var key = setBtn.getAttribute('data-set');
       var val = setBtn.getAttribute('data-val');
       var params = { q: qs('q'), tag: qs('tag'), year: qs('year'), sort: qs('sort') };
-      params[key === 'tag' ? 'tag' : key] = val;
-      if (key === 'sort' && val === 'newest') params.sort = '';
+      params[key] = val;
+      if (key === 'sort' && ((val === 'newest' && !qs('q')) || (val === 'relevance' && qs('q')))) params.sort = '';
       state.menu = '';
       go(videosUrl(params));
       return;
@@ -581,12 +800,60 @@
       } else {
         go(videosUrl(params2));
       }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (state.menu && !e.target.closest('.fmenu') && !e.target.closest('[data-menu]')) {
       state.menu = '';
       render();
+    }
+  });
+
+  // Image load failures (CDN hotlink misses) hide the broken icon and leave the dark
+  // card/player backdrop with its duration badge.
+  document.addEventListener('error', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'IMG') t.classList.add('imgfail');
+  }, true);
+
+  // Keyboard: Escape closes menus/drawer/search; on the watch page Space/K, arrows,
+  // F and M drive the player when focus is not on a control.
+  document.addEventListener('keydown', function (e) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') {
+      closeDrawer();
+      if (searchRow && !searchRow.hidden) searchRow.hidden = true;
+      if (state.menu) { state.menu = ''; render(); }
+      return;
+    }
+    if (view.kind !== 'watch') return;
+    var t = e.target || {};
+    var tagName = (t.tagName || '').toLowerCase();
+    if (tagName === 'input' || tagName === 'textarea' || tagName === 'select' || t.isContentEditable) return;
+    if (tagName === 'button' || tagName === 'a' || tagName === 'video') return;
+    var video = document.getElementById('player-video');
+    if (!video) return;
+    var k = e.key;
+    if (k === ' ' || k === 'k' || k === 'K') {
+      e.preventDefault();
+      if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+      else video.pause();
+    } else if (k === 'ArrowLeft') {
+      e.preventDefault();
+      video.currentTime = Math.max(0, video.currentTime - 5);
+    } else if (k === 'ArrowRight') {
+      e.preventDefault();
+      video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
+    } else if (k === 'ArrowUp') {
+      e.preventDefault();
+      video.volume = Math.min(1, Math.round((video.volume + 0.1) * 10) / 10);
+    } else if (k === 'ArrowDown') {
+      e.preventDefault();
+      video.muted = false;
+      video.volume = Math.max(0, Math.round((video.volume - 0.1) * 10) / 10);
+    } else if (k === 'm' || k === 'M') {
+      video.muted = !video.muted;
+    } else if (k === 'f' || k === 'F') {
+      toggleFullscreen();
     }
   });
 
@@ -598,7 +865,10 @@
   if (hsearch && searchRow) {
     hsearch.addEventListener('click', function () {
       searchRow.hidden = !searchRow.hidden;
-      if (!searchRow.hidden) { var inp = $('#searchinput'); if (inp) inp.focus(); }
+      if (!searchRow.hidden) {
+        var inp = $('#searchinput');
+        if (inp) { inp.value = qs('q'); inp.focus(); }
+      }
     });
   }
   var searchForm = $('#searchform');
@@ -617,10 +887,15 @@
   var drawer = $('#drawer');
   var scrim = $('#scrim');
   var burger = $('#burger');
-  function closeDrawer() { if (drawer) drawer.hidden = true; if (scrim) scrim.hidden = true; }
+  function closeDrawer() {
+    if (drawer) drawer.hidden = true;
+    if (scrim) scrim.hidden = true;
+    if (burger) burger.setAttribute('aria-expanded', 'false');
+  }
   if (burger && drawer && scrim) {
     burger.addEventListener('click', function () {
       drawer.hidden = false; scrim.hidden = false;
+      burger.setAttribute('aria-expanded', 'true');
     });
     scrim.addEventListener('click', closeDrawer);
   }
@@ -643,16 +918,22 @@
     if (ok) return;
     gate.hidden = false;
     var enter = $('#gate-enter');
-    if (enter) enter.addEventListener('click', function () {
-      try { localStorage.setItem('ap_age_ok', '1'); } catch (err) {}
-      gate.hidden = true;
-    });
+    if (enter) {
+      enter.focus();
+      enter.addEventListener('click', function () {
+        try { localStorage.setItem('ap_age_ok', '1'); } catch (err) {}
+        gate.hidden = true;
+      });
+    }
   }
 
   // boot
   function boot() {
     initGate();
-    fetch('/api/scenes').then(function (r) { return r.json(); }).then(function (data) {
+    fetch('/api/scenes').then(function (r) {
+      if (!r.ok) throw new Error('catalogue ' + r.status);
+      return r.json();
+    }).then(function (data) {
       state.all = data.scenes || [];
       state.models = data.models || [];
       state.tags = data.tags || [];
