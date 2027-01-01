@@ -14,9 +14,6 @@ MAX_SOURCES = 6
 COARSE_S = 100             # hosts that truncate runtimes to the minute (pussyspace)
 RELAX_WINDOW_S = 120       # re-encodes drift further than DUR_NEAR_S: accepted only on cast + strong title
 RELAX_SIM_OK = 0.60
-RELAX_TITLE_WINDOW_S = 60  # no performer printed: a near-verbatim studio title still needs a small drift
-RELAX_TITLE_COVER = 0.90
-TITLE_ONLY_EXTRA_MAX = 2   # title-only matches: host title may add only a couple of extra words (brand/quality tags)
 TITLE_COVER_OK = 0.70      # share of the studio title's words (stopword-stripped) the host title must carry
 TITLE_COVER_NEAR = 0.75
 TITLE_COVER_ACTOR = 0.34   # with a credited performer printed in the host title
@@ -84,18 +81,11 @@ def build(catalog, sources):
     names = {scene["slug"]: [a.get("name", "") for a in (scene.get("actors") or [])]
              for scene in catalog}
     cast2, cast1 = _cast_index(catalog)
-    names_only = {}
-    for scene in catalog:
-        toks = _title_tokens(scene.get("title", ""))
-        actor_toks = set()
-        for actor in scene.get("actors") or []:
-            actor_toks.update(util.name_tokens(actor.get("name") or ""))
-        names_only[scene["slug"]] = bool(toks) and toks <= actor_toks
     by_slug = {scene["slug"]: scene for scene in catalog}
     unknown_index = _name_index(unknown)
     attached = {}
     for src in sources:
-        scene = _best_match(src, indexed, durs, distinct, all_tokens, cast2, cast1, names_only)
+        scene = _best_match(src, indexed, durs, distinct, all_tokens, cast2, cast1)
         if not scene and unknown:
             scene = _best_unknown(src, unknown_index, distinct, cast2, by_slug)
         if scene:
@@ -156,7 +146,7 @@ def _cast_index(catalog):
     return cast2, cast1
 
 
-def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1, names_only):
+def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
     if not isinstance(src, dict) or not src.get("host"):
         return None
     src_dur = src.get("dur") or 0
@@ -177,8 +167,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1, names_only)
             continue
         score = _score(src_dur, src_tokens, src_names, models, scene, src.get("title", ""),
                        tokens[scene["slug"]], all_tokens[scene["slug"]],
-                       cast2[scene["slug"]], cast1[scene["slug"]], window,
-                       names_only[scene["slug"]])
+                       cast2[scene["slug"]], cast1[scene["slug"]], window)
         if score <= 0:
             continue
         if score > best_score + 0.001:
@@ -194,7 +183,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1, names_only)
         scene = ranked[i]
         if _cover_gate(src, scene):
             continue
-        score = _relaxed_score(src_dur, src_tokens, src_names, scene, src.get("title", ""),
+        score = _relaxed_score(src_dur, src_tokens, src_names, scene,
                                tokens[scene["slug"]], all_tokens[scene["slug"]], cast2[scene["slug"]])
         if score <= 0:
             continue
@@ -223,7 +212,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1, names_only)
     return None
 
 
-def _relaxed_score(src_dur, src_tokens, src_names, scene, src_title, scene_tokens, all_tokens, cast_names):
+def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, all_tokens, cast_names):
     scene_dur = scene.get("dur") or 0
     if abs(src_dur - scene_dur) > RELAX_WINDOW_S or not scene_tokens:
         return 0.0
@@ -234,11 +223,6 @@ def _relaxed_score(src_dur, src_tokens, src_names, scene, src_title, scene_token
     if all_cover < 0.5:
         return 0.0
     if _names_in(src_names, cast_names) < 1:
-        if (abs(src_dur - scene_dur) <= RELAX_TITLE_WINDOW_S and matched >= 2
-                and cover >= RELAX_TITLE_COVER and all_cover >= RELAX_TITLE_COVER
-                and (ASS_BRAND_RE.search(src_title or "")
-                     or len(src_tokens) - _am <= TITLE_ONLY_EXTRA_MAX)):
-            return 0.5 + cover
         return 0.0
     return 1.0 + cover
 
@@ -299,7 +283,7 @@ def _best_unknown(src, name_index, tokens, cast2, by_slug):
 
 
 def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_tokens, all_tokens,
-           cast_names, single_names, near_s=DUR_NEAR_S, names_only=False):
+           cast_names, single_names, near_s=DUR_NEAR_S):
     scene_dur = scene.get("dur") or 0
     diff = abs(src_dur - scene_dur) if scene_dur else 999
     exact = diff <= DUR_TOLERANCE_S
@@ -307,20 +291,15 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
     if not near:
         return 0.0
     matched, cover = _title_cover(scene_tokens, src_tokens)
-    am, all_cover = _title_cover(all_tokens, src_tokens)
-    extras = len(src_tokens) - am
+    _am, all_cover = _title_cover(all_tokens, src_tokens)
     in_title = _names_in(src_names, cast_names)
     for model in models:
         if util.name_tokens(model) in cast_names:
             in_title += 1
     single_hit = 1 if any(tok in src_names for tok in single_names) else 0
     brand = bool(ASS_BRAND_RE.search(src_title or ""))
-    if names_only:
-        if exact and (in_title >= 1 or single_hit) and (brand or extras <= TITLE_ONLY_EXTRA_MAX):
-            return 4.0
-        return 0.0
     if not scene_tokens:
-        if exact and brand and (in_title >= 1 or single_hit):
+        if exact and (in_title >= 1 or single_hit):
             return 4.0
         return 0.0
     if len(scene_tokens) < 2:
@@ -332,28 +311,12 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
     if exact and single_hit and matched >= 1 and cover >= TITLE_COVER_ACTOR:
         return 3.8 + cover
     if exact and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_OK and all_cover >= 0.7:
-        if brand or extras <= TITLE_ONLY_EXTRA_MAX:
-            return 3.5 + cover
-    if near and in_title >= 1 and matched >= min(2, len(scene_tokens)) and cover >= TITLE_COVER_ACTOR:
+        return 3.5 + cover
+    if near and in_title >= 1 and matched >= 1 and cover >= TITLE_COVER_ACTOR:
         return 3.0 + cover
     if near and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_NEAR and all_cover >= 0.85:
-        if brand or extras <= TITLE_ONLY_EXTRA_MAX:
-            return 2.8 + cover
+        return 2.8 + cover
     return 0.0
-
-
-def _fuzzy_word(word, other):
-    if word == other:
-        return True
-    if len(word) < 4 or len(other) < 4:
-        return False
-    if word.startswith(other) or other.startswith(word):
-        return True
-    shorter = min(len(word), len(other))
-    common = 0
-    while common < shorter and word[common] == other[common]:
-        common += 1
-    return common >= 4 and common >= shorter - 2
 
 
 def _title_cover(scene_tokens, src_tokens):
@@ -363,7 +326,12 @@ def _title_cover(scene_tokens, src_tokens):
     matched = 0
     for word in scene_tokens:
         for other in src:
-            if _fuzzy_word(word, other):
+            if word == other:
+                matched += 1
+                break
+            if len(word) >= 4 and len(other) >= 4 and (
+                    word.startswith(other) or other.startswith(word)
+                    or (word[:4] == other[:4] and abs(len(word) - len(other)) <= 1)):
                 matched += 1
                 break
     return matched, matched / len(scene_tokens)
@@ -395,7 +363,12 @@ def _words_cover(scene_words, src_words, need):
     hit = 0
     for word in scene_words:
         for other in src_words:
-            if _fuzzy_word(word, other):
+            if word == other:
+                hit += 1
+                break
+            if len(word) >= 4 and len(other) >= 4 and (
+                    word.startswith(other) or other.startswith(word)
+                    or (word[:4] == other[:4] and abs(len(word) - len(other)) <= 1)):
                 hit += 1
                 break
     return hit / len(scene_words) >= need
