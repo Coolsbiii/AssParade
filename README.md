@@ -26,19 +26,24 @@ hand. It writes `data/` and commits it back:
 2. **Sources** (`tools/hosts/*.py`) — walks each free host's AssParade listing for watch pages,
    player embeds and the runtime the host prints: porntrex.com, megatube.xxx, freepornvideos.xxx,
    fpo.xxx, eporner.com, faplane.com, hooporn.com, tnaflix.com, pussyspace.com, pornhub.com,
-   xhamster.com, xvideos.com, xnxx.com, pornone.com (plus hqporner.com / allpornstream.com when
-   the runner is not blocked).
+   xhamster.com, xvideos.com, xnxx.com, pornone.com, pornmz.com, spankbang.com (plus
+   hqporner.com / allpornstream.com when the runner is not blocked).
 3. **Match** (`tools/match.py`) — joins the two on the studio runtime (the API's
    `videos.mediabook.length`, seconds) or title tokens; performer names decide tube uploads titled
-   only "AssParade - <name>". Keeps only scenes whose studio runtime is at least 30 minutes.
+   only "AssParade - <name>"; a cast pass matches uploader-retitled copies that name two
+   credited female performers within 200 s; slug-word hosts (PornOne, PornMZ, SpankBang) must
+   cover the studio title. Rows whose API runtime is missing get theirs from
+   `tools/runtime_overrides.json` (`runtime_fix.py`), gated on title coverage. Floor: 20:00
+   studio runtime, 30:00 for rows with no studio runtime.
 4. Writes `data/scenes.json` (the catalogue the server loads) and `data/status.json` (the run's own
    report: counts, per-host notes, errors).
 
 Sources the player can serve: `pt` PornTrex, `fpo` FPO.XXX, `ep` Eporner, `fp` FapLane, `po` PornOne,
-`hq` HQPorner (mydaddy embed), `aps` AllPornStream (mirror embed). `pt`/`fpo`/`fp` are KVS tubes —
-`server.js` reads the `flashvars` mp4 off the page and proxies it with Range; `ep` uses its `/dload/`
-link or the embed; `po` reads the signed `<source>` mp4 off the watch page; `aps`/`hq` use the embed
-player.
+`pmz` PornMZ, `sb` SpankBang, `hq` HQPorner (mydaddy embed), `aps` AllPornStream (mirror embed).
+`pt`/`fpo`/`fp` are KVS tubes — `server.js` reads the `flashvars` mp4 off the page and proxies it
+with Range; `ep` uses its `/dload/` link or the embed; `po` reads the signed `<source>` mp4 off the
+watch page; `pmz` decodes the player-x.php iframe token to the mp4; `sb` reads the best mp4 from
+`stream_data`; `aps`/`hq` use the embed player.
 
 ## Server
 
