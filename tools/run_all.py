@@ -46,6 +46,7 @@ HOST_SOURCES = {
     "pussyspace.com": ("ps", lambda page, embed: _grab(r"/vid-(\d+)", page or embed)),
     "pornhub.com": ("ph", lambda page, embed: _grab(r"viewkey=([a-zA-Z0-9]+)", page or embed)),
     "xhamster.com": ("xh", lambda page, embed: _grab(r"(-xh[A-Za-z0-9]+)(?:/|$)", page or embed)),
+    "pornone.com": ("po", lambda page, embed: _grab(r"/(\d+)/?$", (page or "").split("#")[0])),
 }
 MAX_SCENES = 1500
 
