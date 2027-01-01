@@ -1,16 +1,4 @@
-"""Join AssParade's own catalogue with the free-host sources.
-
-A source counts only when its host title proves it is the same scene: the title
-carries most of the studio title's words, or it prints a credited performer's name
-next to an exact runtime. A loose search hit whose title says nothing about the
-scene (a runtime collision with another upload) never becomes a source — the
-player would show a different video under the scene's poster.
-Every candidate is within DUR_NEAR_S of the studio runtime, so the scan is a bisect
-over runtimes plus a handful of scenes — 30k host entries cost seconds, not minutes.
-The site publishes every official scene whose studio runtime is 20:00 or longer (its
-whole length is the studio's own runtime) plus the scenes with no studio runtime whose
-matched copy runs 30:00 or longer — nothing on the site is a clip.
-"""
+"""Join AssParade's catalogue with free-host sources; publish only identity-proven matches."""
 import bisect
 import re
 
@@ -28,6 +16,7 @@ RELAX_WINDOW_S = 120       # re-encodes drift further than DUR_NEAR_S: accepted 
 RELAX_SIM_OK = 0.60
 RELAX_TITLE_WINDOW_S = 60  # no performer printed: a near-verbatim studio title still needs a small drift
 RELAX_TITLE_COVER = 0.90
+TITLE_ONLY_EXTRA_MAX = 2   # title-only matches: host title may add only a couple of extra words (brand/quality tags)
 TITLE_COVER_OK = 0.70      # share of the studio title's words (stopword-stripped) the host title must carry
 TITLE_COVER_NEAR = 0.75
 TITLE_COVER_ACTOR = 0.34   # with a credited performer printed in the host title
@@ -37,8 +26,6 @@ PO_MIN_COVER = 0.6         # slug-word card titles (pornone/pornmz/spankbang): r
 SLUG_TITLE_HOSTS = ("pornone.com", "pornmz.com", "spankbang.com")
 CAST_WINDOW_S = 60         # uploader-retitled copies (BangBros archives): two female names in the title
 ASS_BRAND_RE = re.compile(r"\b(?:ass\s?parade|assparade|bang\s?bros|bangbros|ap)\b", re.I)
-# Words that describe any scene on these sites: they never prove identity, so they are
-# dropped from the studio title before coverage is measured ("Big Booty" is not a name).
 GENERIC_WORDS = {
     "big", "booty", "booties", "ass", "asses", "butt", "butts", "phat", "thick", "huge",
     "hot", "sexy", "sex", "milf", "milfs", "teen", "teens", "anal", "oral", "fuck",
@@ -80,7 +67,6 @@ HOST_RANK = {
 
 
 def publishable(dur):
-    """A catalogue row worth searching for: known studio runtime >= 20:00, or no runtime at all."""
     dur = dur or 0
     return dur < UNKNOWN_DUR_S or dur >= MIN_SCENE_S
 
@@ -90,7 +76,6 @@ def _is_unknown(scene):
 
 
 def build(catalog, sources):
-    """[scene] ready for the site: catalogue fields + the sources that matched."""
     indexed = sorted((s for s in catalog if not _is_unknown(s)), key=lambda s: s.get("dur") or 0)
     durs = [s.get("dur") or 0 for s in indexed]
     unknown = [s for s in catalog if _is_unknown(s)]
@@ -99,11 +84,18 @@ def build(catalog, sources):
     names = {scene["slug"]: [a.get("name", "") for a in (scene.get("actors") or [])]
              for scene in catalog}
     cast2, cast1 = _cast_index(catalog)
+    names_only = {}
+    for scene in catalog:
+        toks = _title_tokens(scene.get("title", ""))
+        actor_toks = set()
+        for actor in scene.get("actors") or []:
+            actor_toks.update(util.name_tokens(actor.get("name") or ""))
+        names_only[scene["slug"]] = bool(toks) and toks <= actor_toks
     by_slug = {scene["slug"]: scene for scene in catalog}
     unknown_index = _name_index(unknown)
     attached = {}
     for src in sources:
-        scene = _best_match(src, indexed, durs, distinct, all_tokens, cast2, cast1)
+        scene = _best_match(src, indexed, durs, distinct, all_tokens, cast2, cast1, names_only)
         if not scene and unknown:
             scene = _best_unknown(src, unknown_index, distinct, cast2, by_slug)
         if scene:
@@ -127,7 +119,6 @@ def build(catalog, sources):
 
 
 def _title_tokens(title):
-    """Stopword-stripped title tokens (possessives folded: Berry’s -> berry)."""
     clean = re.sub(r"['\u2019]s\b", "", title or "")
     clean = clean.replace("\u2019", "'")
     toks = set(t.strip("'") for t in util.title_tokens(clean))
@@ -148,7 +139,6 @@ def _distinct_tokens(scene):
 
 
 def _cast_index(catalog):
-    """Per scene: two-token credited female names (full-name sequences) and single-token names."""
     cast2, cast1 = {}, {}
     for scene in catalog:
         full, single = [], []
@@ -166,14 +156,14 @@ def _cast_index(catalog):
     return cast2, cast1
 
 
-def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
+def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1, names_only):
     if not isinstance(src, dict) or not src.get("host"):
         return None
     src_dur = src.get("dur") or 0
     if src_dur < MIN_SCENE_S:
-        return None            # the host copy itself must be a full scene
+        return None
     if COMPILATION_RE.search(src.get("title") or ""):
-        return None            # compilations never sit on the site
+        return None
     src_tokens = _title_tokens(src.get("title", ""))
     src_names = util.name_tokens(src.get("title", ""))
     models = src.get("models") or []
@@ -187,7 +177,8 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
             continue
         score = _score(src_dur, src_tokens, src_names, models, scene, src.get("title", ""),
                        tokens[scene["slug"]], all_tokens[scene["slug"]],
-                       cast2[scene["slug"]], cast1[scene["slug"]], window)
+                       cast2[scene["slug"]], cast1[scene["slug"]], window,
+                       names_only[scene["slug"]])
         if score <= 0:
             continue
         if score > best_score + 0.001:
@@ -196,9 +187,6 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
             ties += 1
     if best and ties == 1:
         return best
-    # Relaxed pass: a source no scene claimed in the tight window may still be a copy
-    # whose runtime drifted (intro/outro cuts): performer printed in the host title +
-    # strong title overlap, one unique winner only.
     lo = bisect.bisect_left(durs, src_dur - RELAX_WINDOW_S)
     hi = bisect.bisect_right(durs, src_dur + RELAX_WINDOW_S)
     rbest, rscore, rties = None, 0.0, 0
@@ -206,7 +194,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
         scene = ranked[i]
         if _cover_gate(src, scene):
             continue
-        score = _relaxed_score(src_dur, src_tokens, src_names, scene,
+        score = _relaxed_score(src_dur, src_tokens, src_names, scene, src.get("title", ""),
                                tokens[scene["slug"]], all_tokens[scene["slug"]], cast2[scene["slug"]])
         if score <= 0:
             continue
@@ -216,9 +204,6 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
             rties += 1
     if rbest and rties == 1:
         return rbest
-    # Cast pass: uploader-retitled copies (BangBros network archives) print the performers'
-    # names in the title instead of the studio title. Two credited female names in the
-    # host title, runtime within CAST_WINDOW_S, one unique winner only.
     cbest, chits, cties = None, 0, 0
     lo = bisect.bisect_left(durs, src_dur - CAST_WINDOW_S)
     hi = bisect.bisect_right(durs, src_dur + CAST_WINDOW_S)
@@ -238,7 +223,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
     return None
 
 
-def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, all_tokens, cast_names):
+def _relaxed_score(src_dur, src_tokens, src_names, scene, src_title, scene_tokens, all_tokens, cast_names):
     scene_dur = scene.get("dur") or 0
     if abs(src_dur - scene_dur) > RELAX_WINDOW_S or not scene_tokens:
         return 0.0
@@ -249,17 +234,16 @@ def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, all_toke
     if all_cover < 0.5:
         return 0.0
     if _names_in(src_names, cast_names) < 1:
-        # No credited performer printed in the host title: accept only a near-verbatim
-        # studio title on a small drift, so two rare title words must both be present.
         if (abs(src_dur - scene_dur) <= RELAX_TITLE_WINDOW_S and matched >= 2
-                and cover >= RELAX_TITLE_COVER and all_cover >= RELAX_TITLE_COVER):
+                and cover >= RELAX_TITLE_COVER and all_cover >= RELAX_TITLE_COVER
+                and (ASS_BRAND_RE.search(src_title or "")
+                     or len(src_tokens) - _am <= TITLE_ONLY_EXTRA_MAX)):
             return 0.5 + cover
         return 0.0
     return 1.0 + cover
 
 
 def _name_index(scenes):
-    """Two-token performer name -> the no-runtime scenes that credit her (for lookup by title)."""
     index = {}
     for scene in scenes:
         for actor in scene.get("actors") or []:
@@ -271,7 +255,6 @@ def _name_index(scenes):
 
 
 def _best_unknown(src, name_index, tokens, cast2, by_slug):
-    """Scenes the studio API gave no runtime: matched by cast name + title, copy must be 30:00+."""
     if not isinstance(src, dict) or not src.get("host"):
         return None
     src_dur = src.get("dur") or 0
@@ -316,7 +299,7 @@ def _best_unknown(src, name_index, tokens, cast2, by_slug):
 
 
 def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_tokens, all_tokens,
-           cast_names, single_names, near_s=DUR_NEAR_S):
+           cast_names, single_names, near_s=DUR_NEAR_S, names_only=False):
     scene_dur = scene.get("dur") or 0
     diff = abs(src_dur - scene_dur) if scene_dur else 999
     exact = diff <= DUR_TOLERANCE_S
@@ -324,22 +307,23 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
     if not near:
         return 0.0
     matched, cover = _title_cover(scene_tokens, src_tokens)
-    _am, all_cover = _title_cover(all_tokens, src_tokens)
+    am, all_cover = _title_cover(all_tokens, src_tokens)
+    extras = len(src_tokens) - am
     in_title = _names_in(src_names, cast_names)
     for model in models:
         if util.name_tokens(model) in cast_names:
             in_title += 1
     single_hit = 1 if any(tok in src_names for tok in single_names) else 0
     brand = bool(ASS_BRAND_RE.search(src_title or ""))
+    if names_only:
+        if exact and (in_title >= 1 or single_hit) and (brand or extras <= TITLE_ONLY_EXTRA_MAX):
+            return 4.0
+        return 0.0
     if not scene_tokens:
-        # Title is only performer names ("Dasha", "Jenaveve and Brianna"): the host title
-        # must print a credited performer and the runtime must be exact.
-        if exact and (in_title >= 1 or single_hit):
+        if exact and brand and (in_title >= 1 or single_hit):
             return 4.0
         return 0.0
     if len(scene_tokens) < 2:
-        # One-word studio title ("WOW!", "College Ass!", "Plumbing the Ass"): the host title
-        # must name the word or the studio brand, print a credited performer, runtime exact.
         if exact and matched >= 1 and (in_title >= 1 or single_hit or brand):
             return 4.0 + cover
         return 0.0
@@ -348,35 +332,44 @@ def _score(src_dur, src_tokens, src_names, models, scene, src_title, scene_token
     if exact and single_hit and matched >= 1 and cover >= TITLE_COVER_ACTOR:
         return 3.8 + cover
     if exact and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_OK and all_cover >= 0.7:
-        return 3.5 + cover
-    if near and in_title >= 1 and matched >= 1 and cover >= TITLE_COVER_ACTOR:
+        if brand or extras <= TITLE_ONLY_EXTRA_MAX:
+            return 3.5 + cover
+    if near and in_title >= 1 and matched >= min(2, len(scene_tokens)) and cover >= TITLE_COVER_ACTOR:
         return 3.0 + cover
     if near and matched >= TITLE_MIN_SHARED and cover >= TITLE_COVER_NEAR and all_cover >= 0.85:
-        return 2.8 + cover
+        if brand or extras <= TITLE_ONLY_EXTRA_MAX:
+            return 2.8 + cover
     return 0.0
 
 
+def _fuzzy_word(word, other):
+    if word == other:
+        return True
+    if len(word) < 4 or len(other) < 4:
+        return False
+    if word.startswith(other) or other.startswith(word):
+        return True
+    shorter = min(len(word), len(other))
+    common = 0
+    while common < shorter and word[common] == other[common]:
+        common += 1
+    return common >= 4 and common >= shorter - 2
+
+
 def _title_cover(scene_tokens, src_tokens):
-    """(matched, cover): how many studio title tokens the host title carries (4-letter stem fuzzy)."""
     if not scene_tokens or not src_tokens:
         return 0, 0.0
     src = list(src_tokens)
     matched = 0
     for word in scene_tokens:
         for other in src:
-            if word == other:
-                matched += 1
-                break
-            if len(word) >= 4 and len(other) >= 4 and (
-                    word.startswith(other) or other.startswith(word)
-                    or (word[:4] == other[:4] and abs(len(word) - len(other)) <= 1)):
+            if _fuzzy_word(word, other):
                 matched += 1
                 break
     return matched, matched / len(scene_tokens)
 
 
 def _names_in(src_names, names):
-    """How many credited names appear as consecutive tokens in the host title."""
     hits = 0
     for toks in names:
         for i in range(0, len(src_names) - len(toks) + 1):
@@ -402,12 +395,7 @@ def _words_cover(scene_words, src_words, need):
     hit = 0
     for word in scene_words:
         for other in src_words:
-            if word == other:
-                hit += 1
-                break
-            if len(word) >= 4 and len(other) >= 4 and (
-                    word.startswith(other) or other.startswith(word)
-                    or (word[:4] == other[:4] and abs(len(word) - len(other)) <= 1)):
+            if _fuzzy_word(word, other):
                 hit += 1
                 break
     return hit / len(scene_words) >= need
@@ -424,7 +412,6 @@ def _cover_gate(src, scene):
 
 
 def _dedupe(sources):
-    """One entry per host page, best hosts first, a couple per host, capped."""
     kept = {}
     for src in sources:
         key = src.get("page") or src.get("embed")
@@ -470,8 +457,6 @@ def _source(src):
     }
 
 
-# Diagnostic only: unmatched scenes a source nearly matches (runtime within 120 s, a
-# cast name in the title, some title overlap). Nothing is published from it.
 def relaxed_report(catalog, sources, published_slugs):
     rest = sorted((s for s in catalog if s.get("slug") not in published_slugs),
                   key=lambda s: s.get("dur") or 0)
