@@ -19,6 +19,7 @@ TITLE_COVER_NEAR = 0.75
 TITLE_COVER_CAST_NEAR = 0.60   # near runtime + only cast printed: still needs most distinct title words
 TITLE_COVER_ACTOR = 0.34   # with a credited performer printed in the host title
 TITLE_MIN_SHARED = 2
+TITLE_ONLY_EXTRA_MAX = 2    # near-verbatim title-only copy may add at most this many extra words
 UNKNOWN_TITLE_COVER = 0.7  # no-runtime rows: cast in title + most of the studio title's words
 PO_MIN_COVER = 0.6         # slug-word card titles (pornone/pornmz/spankbang): raw-word cover too
 SLUG_TITLE_HOSTS = ("pornone.com", "pornmz.com", "spankbang.com")
@@ -142,7 +143,6 @@ def _cast_index(catalog):
                     full.append(toks)
             elif len(toks) == 1 and toks[0] not in single:
                 single.append(toks[0])
-        full = [t for t in full]
         cast2[scene["slug"]] = full
         cast1[scene["slug"]] = single
     return cast2, cast1
@@ -185,7 +185,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
         scene = ranked[i]
         if _cover_gate(src, scene):
             continue
-        score = _relaxed_score(src_dur, src_tokens, src_names, scene,
+        score = _relaxed_score(src_dur, src_tokens, src_names, scene, src.get("title", ""),
                                tokens[scene["slug"]], all_tokens[scene["slug"]], cast2[scene["slug"]])
         if score <= 0:
             continue
@@ -214,7 +214,7 @@ def _best_match(src, ranked, durs, tokens, all_tokens, cast2, cast1):
     return None
 
 
-def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, all_tokens, cast_names):
+def _relaxed_score(src_dur, src_tokens, src_names, scene, src_title, scene_tokens, all_tokens, cast_names):
     scene_dur = scene.get("dur") or 0
     if abs(src_dur - scene_dur) > RELAX_WINDOW_S or not scene_tokens:
         return 0.0
@@ -224,9 +224,16 @@ def _relaxed_score(src_dur, src_tokens, src_names, scene, scene_tokens, all_toke
     _am, all_cover = _title_cover(all_tokens, src_tokens)
     if all_cover < 0.5:
         return 0.0
-    if _names_in(src_names, cast_names) < 1:
-        return 0.0
-    return 1.0 + cover
+    if _names_in(src_names, cast_names) >= 1:
+        return 1.0 + cover
+    # no full cast name printed: only a near-verbatim title within 60 s counts,
+    # unless it carries the studio brand or adds at most two extra words
+    if cover >= 0.90 and all_cover >= 0.90 and abs(src_dur - scene_dur) <= 60:
+        brand = bool(ASS_BRAND_RE.search(src_title or ""))
+        extras = sum(1 for t in src_tokens if t not in all_tokens and t not in GENERIC_WORDS)
+        if brand or extras <= TITLE_ONLY_EXTRA_MAX:
+            return 1.0 + cover
+    return 0.0
 
 
 def _name_index(scenes):
