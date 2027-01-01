@@ -7,7 +7,9 @@ A source entry is {host, title, dur, page, embed, direct}:
 
 Modules that set WANTS_NAMES get the catalogue's female performers as their one
 argument, so a host can also be searched per performer (durations still have to
-match the studio runtime before anything is published).
+match the studio runtime before anything is published). Modules that set
+WANTS_CATALOG get the catalogue rows instead (e.g. to skip watch pages no scene
+could ever use); the matcher still decides what is published.
 """
 import importlib
 
@@ -22,7 +24,12 @@ def scrape_all(catalog_rows=None):
     for name in MODULES:
         module = importlib.import_module(f"hosts.{name}")
         try:
-            found = module.scrape(names) if getattr(module, "WANTS_NAMES", False) else module.scrape()
+            if getattr(module, "WANTS_CATALOG", False):
+                found = module.scrape(catalog_rows)
+            elif getattr(module, "WANTS_NAMES", False):
+                found = module.scrape(names)
+            else:
+                found = module.scrape()
             found = _finish(module, found)
             notes[name] = {"items": len(found), "with_embed": sum(1 for e in found if e.get("embed"))}
             entries.extend(found)
