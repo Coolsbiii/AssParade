@@ -24,18 +24,21 @@ hand. It writes `data/` and commits it back:
    harvested from the page each run): every scene with title, release date, studio runtime, cast,
    tags, description, poster and views. Sitemap fallback if the API refuses.
 2. **Sources** (`tools/hosts/*.py`) — walks each free host's AssParade listing for watch pages,
-   player embeds and the runtime the host prints: porntrex.com, fpo.xxx, eporner.com, faplane.com,
-   hqporner.com, allpornstream.com.
+   player embeds and the runtime the host prints: porntrex.com, megatube.xxx, freepornvideos.xxx,
+   fpo.xxx, eporner.com, faplane.com, hooporn.com, tnaflix.com, pussyspace.com, pornhub.com,
+   xhamster.com, xvideos.com, xnxx.com, pornone.com (plus hqporner.com / allpornstream.com when
+   the runner is not blocked).
 3. **Match** (`tools/match.py`) — joins the two on the studio runtime (the API's
    `videos.mediabook.length`, seconds) or title tokens; performer names decide tube uploads titled
    only "AssParade - <name>". Keeps only scenes whose studio runtime is at least 30 minutes.
 4. Writes `data/scenes.json` (the catalogue the server loads) and `data/status.json` (the run's own
    report: counts, per-host notes, errors).
 
-Sources the player can serve: `pt` PornTrex, `fpo` FPO.XXX, `ep` Eporner, `fp` FapLane, `hq` HQPorner
-(mydaddy embed), `aps` AllPornStream (mirror embed). `pt`/`fpo`/`fp` are KVS tubes — `server.js`
-reads the `flashvars` mp4 off the page and proxies it with Range; `ep` uses its `/dload/` link or the
-embed; `aps`/`hq` use the embed player.
+Sources the player can serve: `pt` PornTrex, `fpo` FPO.XXX, `ep` Eporner, `fp` FapLane, `po` PornOne,
+`hq` HQPorner (mydaddy embed), `aps` AllPornStream (mirror embed). `pt`/`fpo`/`fp` are KVS tubes —
+`server.js` reads the `flashvars` mp4 off the page and proxies it with Range; `ep` uses its `/dload/`
+link or the embed; `po` reads the signed `<source>` mp4 off the watch page; `aps`/`hq` use the embed
+player.
 
 ## Server
 
@@ -61,4 +64,3 @@ Routes: `/` home · `/videos` all scenes · `/video/<id>/<slug>` watch · `/girl
 
 - Every card and watch page shows the runtime; nothing under 30:00 is published.
 - Posters hotlink from AssParade's own CDN.
-- Pornhub and XVideos are not used.

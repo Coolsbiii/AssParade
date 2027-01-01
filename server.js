@@ -24,6 +24,7 @@ const DATA_FILE = path.join(ROOT, 'data', 'scenes.json');
 const MIN_SECONDS = 1200;
 const MAX_UPSTREAM_BYTES = 256 * 1024; // watch pages are ~100-200 KB; cap protects memory
 const PH_MAX_BYTES = 2 * 1024 * 1024; // Pornhub watch pages are ~1.3 MB (flashvars carry the streams)
+const PO_MAX_BYTES = 1024 * 1024; // PornOne watch pages run ~200 KB; leave headroom
 const FETCH_TIMEOUT_MS = 8000;
 const RESOLVE_TTL_MS = 5 * 60 * 1000;
 const UA =
@@ -110,6 +111,10 @@ const SOURCES = {
     name: 'xHamster', referer: 'https://xhamster.com/', kind: 'embed',
     page: (id) => `https://xhamster.com/videos/${id}`,
     embed: (id) => `https://xhamster.com/embed/${id}`,
+  },
+  po: {
+    name: 'PornOne', referer: 'https://pornone.com/', kind: 'po',
+    page: null, embed: null, // watch page's <source> tag holds the signed mp4
   },
 };
 
@@ -337,6 +342,14 @@ function extractXvideos(html) {
   return hls ? hls[1] : null;
 }
 
+// PornOne watch pages carry the signed CDN mp4 in a <source type="video/mp4"> tag.
+function extractPornone(html) {
+  const text = String(html || '').replace(/\\\//g, '/');
+  const m = text.match(/<source[^>]+src=['"]([^'"]+\.mp4[^'"]*)['"][^>]*>/i)
+    || text.match(/"contentUrl"\s*:\s*"([^"]+)"/i);
+  return m ? m[1].replace(/&amp;/g, '&') : null;
+}
+
 // Pornhub watch pages list every stream in flashvars' mediaDefinitions; the progressive
 // mp4 URLs are signed and short-lived, so the best quality is read fresh at play time.
 function extractPornhub(html) {
@@ -412,6 +425,10 @@ async function resolveScene(scene) {
         // Pornhub: mediaDefinitions holds the signed progressive mp4 URL for each quality.
         const html = await fetchText(pageUrl, cfg.referer, PH_MAX_BYTES);
         url = extractPornhub(html);
+      } else if (cfg.kind === 'po') {
+        // PornOne: the watch page's <source> tag holds the signed mp4 URL.
+        const html = await fetchText(pageUrl, cfg.referer, PO_MAX_BYTES);
+        url = extractPornone(html);
       }
     } catch (err) {
       console.error(`[resolve] ${scene.slug} (${s.src}): ${err.message}`);
