@@ -25,6 +25,8 @@ const MIN_SECONDS = 1200;
 const MAX_UPSTREAM_BYTES = 256 * 1024; // watch pages are ~100-200 KB; cap protects memory
 const PH_MAX_BYTES = 2 * 1024 * 1024; // Pornhub watch pages are ~1.3 MB (flashvars carry the streams)
 const PO_MAX_BYTES = 1024 * 1024; // PornOne watch pages run ~200 KB; leave headroom
+const PMZ_MAX_BYTES = 1024 * 1024; // PornMZ watch pages are ~45 KB
+const SB_MAX_BYTES = 2 * 1024 * 1024; // SpankBang watch pages are ~520-650 KB (stream_data)
 const FETCH_TIMEOUT_MS = 8000;
 const RESOLVE_TTL_MS = 5 * 60 * 1000;
 const UA =
@@ -115,6 +117,14 @@ const SOURCES = {
   po: {
     name: 'PornOne', referer: 'https://pornone.com/', kind: 'po',
     page: null, embed: null, // watch page's <source> tag holds the signed mp4
+  },
+  pmz: {
+    name: 'PornMZ', referer: 'https://pornmz.com/', kind: 'pmz',
+    page: null, embed: null, // player-x.php iframe token holds the mp4
+  },
+  sb: {
+    name: 'SpankBang', referer: 'https://spankbang.com/', kind: 'sb',
+    page: null, embed: null, // stream_data dict holds the signed mp4 URLs
   },
 };
 
@@ -350,6 +360,51 @@ function extractPornone(html) {
   return m ? m[1].replace(/&amp;/g, '&') : null;
 }
 
+// PornMZ watch pages embed a player-x.php iframe; its base64 q token decodes to a
+// query string whose tag param holds the mp4 <source>; fall back to a plain .mp4 link.
+function extractPornmz(html) {
+  const text = String(html || '').replace(/&amp;/g, '&');
+  const frame = text.match(/<iframe[^>]+src="([^"]+player-x\.php[^"]+)"/i);
+  if (frame) {
+    try {
+      const q = new URL(frame[1], 'https://pornmz.com/').searchParams.get('q') || '';
+      if (q) {
+        const padded = q.replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = Buffer.from(padded, 'base64').toString('utf8');
+        const tag = new URLSearchParams(decoded).get('tag') || decodeURIComponent(decoded);
+        const m = String(tag).match(/<source[^>]+src=["']([^"']+)["']/i);
+        if (m && /\.mp4(?:[?#]|$)/i.test(m[1])) return m[1];
+      }
+    } catch (err) {
+      // fall through to a plain .mp4 link
+    }
+  }
+  let m;
+  const re = /https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/gi;
+  while ((m = re.exec(text))) {
+    if (!/project1content\.com/i.test(m[0])) return m[0];
+  }
+  return null;
+}
+
+// SpankBang watch pages carry signed progressive mp4 URLs in stream_data = {...}
+// (keys 240p..1080p plus m3u8); pick the best mp4.
+function extractSpankbang(html) {
+  const text = String(html || '');
+  const found = text.match(/stream_data\s*=\s*(\{[^}]*\})/s);
+  if (!found) return null;
+  const data = found[1];
+  for (const q of ['1080p', '720p', '480p', '320p', '240p']) {
+    let at = data.indexOf("'" + q + "'");
+    if (at < 0) at = data.indexOf('"' + q + '"');
+    if (at < 0) continue;
+    const tail = data.slice(at + q.length + 2, at + q.length + 502);
+    const m = tail.match(/https?:\/\/[^'"\s\]]+/);
+    if (m) return m[0];
+  }
+  return null;
+}
+
 // Pornhub watch pages list every stream in flashvars' mediaDefinitions; the progressive
 // mp4 URLs are signed and short-lived, so the best quality is read fresh at play time.
 function extractPornhub(html) {
@@ -429,6 +484,14 @@ async function resolveScene(scene) {
         // PornOne: the watch page's <source> tag holds the signed mp4 URL.
         const html = await fetchText(pageUrl, cfg.referer, PO_MAX_BYTES);
         url = extractPornone(html);
+      } else if (cfg.kind === 'pmz') {
+        // PornMZ: the player-x.php iframe token holds the mp4 URL.
+        const html = await fetchText(pageUrl, cfg.referer, PMZ_MAX_BYTES);
+        url = extractPornmz(html);
+      } else if (cfg.kind === 'sb') {
+        // SpankBang: stream_data holds the signed mp4 URLs.
+        const html = await fetchText(pageUrl, cfg.referer, SB_MAX_BYTES);
+        url = extractSpankbang(html);
       }
     } catch (err) {
       console.error(`[resolve] ${scene.slug} (${s.src}): ${err.message}`);
